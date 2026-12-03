@@ -88,7 +88,7 @@ export async function statsView(modelId: string) {
   const realised = closed.reduce((a, p) => a + (p.pnl ?? 0), 0);
   const trades = await db.decision.count({ where: { modelId, action: { in: ["open", "close"] }, risk: "approved" } });
   const cost = await db.invocation.aggregate({ where: { modelId }, _sum: { costUsd: true } });
-  const rate = await usdInr(config.usdInrFallback);
+  const rate = await usdInr();
 
   return {
     modelId,
@@ -139,7 +139,7 @@ export async function equityCurvesView(maxPoints = 400) {
   };
 
   // Benchmark from Nifty candles (5m when available, else daily).
-  const startCap = config.startingCapital;
+  const startCap: number = config.startingCapital;
   let benchmark = grid.map((t) => ({ t, equity: startCap }));
   if (grid.length) {
     const from = new Date((grid[0] - 86_400 * 3) * 1000);
@@ -183,9 +183,11 @@ export async function positionsView(modelId?: string) {
   }));
 }
 
-export async function decisionsView(f: { modelId?: string; action?: string; risk?: string; symbol?: string; limit?: number }) {
+/** Newest first. Page with `before` = the `at` of the last row you have (cursor pagination). */
+export async function decisionsView(f: { modelId?: string; action?: string; risk?: string; symbol?: string; limit?: number; before?: number }) {
   const rows = await db.decision.findMany({
     where: {
+      ...(f.before ? { at: { lt: new Date(f.before * 1000) } } : {}),
       ...(f.modelId ? { modelId: f.modelId } : {}),
       ...(f.action ? { action: f.action } : {}),
       ...(f.risk ? { risk: f.risk } : {}),
@@ -211,20 +213,20 @@ export async function decisionsView(f: { modelId?: string; action?: string; risk
   }));
 }
 
-export async function invocationsView(modelId?: string, limit = 150) {
+export async function invocationsView(f: { modelId?: string; limit?: number; before?: number }) {
   const rows = await db.invocation.findMany({
-    where: modelId ? { modelId } : {},
+    where: { ...(f.modelId ? { modelId: f.modelId } : {}), ...(f.before ? { at: { lt: new Date(f.before * 1000) } } : {}) },
     orderBy: { at: "desc" },
-    take: limit,
+    take: Math.min(f.limit ?? 150, 500),
     include: { toolCalls: true },
   });
-  const rate = await usdInr(config.usdInrFallback);
+  const rate = await usdInr();
   return rows.map((i) => invocationView(i, rate));
 }
 
 export async function invocationByIdView(id: string) {
   const i = await db.invocation.findUnique({ where: { id }, include: { toolCalls: true } });
-  return i ? invocationView(i, await usdInr(config.usdInrFallback)) : null;
+  return i ? invocationView(i, await usdInr()) : null;
 }
 
 function invocationView(
