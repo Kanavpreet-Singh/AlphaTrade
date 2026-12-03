@@ -33,7 +33,7 @@ export function Hero({ racers, skyline, dates, startingCapitalLabel, niftyReturn
   const leader = [...racers].sort((a, b) => b.returns.at(-1)! - a.returns.at(-1)!)[0];
 
   return (
-    <section className="arena-hero relative h-[100svh] min-h-[560px] w-full overflow-hidden" aria-label="AlphaTrade arena">
+    <section className="arena-hero relative flex min-h-[100svh] w-full flex-col overflow-hidden" aria-label="AlphaTrade arena">
       <ArenaScene racers={racers} skyline={skyline} onProgress={onProgress} labelRefs={labelRefs} handleRef={arena} />
 
       {/* readability vignette */}
@@ -62,7 +62,7 @@ export function Hero({ racers, skyline, dates, startingCapitalLabel, niftyReturn
       </div>
 
       {/* top HUD */}
-      <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-4 px-5 py-4 sm:px-8 sm:py-6">
+      <header className="relative z-10 flex items-center justify-between gap-4 px-5 py-4 sm:px-8 sm:py-6">
         <Link href="/" className="flex items-center gap-2.5 text-white">
           <svg width="30" height="30" viewBox="0 0 26 26" aria-hidden>
             <rect width="26" height="26" rx="7" fill="#0b5d6b" />
@@ -107,7 +107,7 @@ export function Hero({ racers, skyline, dates, startingCapitalLabel, niftyReturn
       </aside>
 
       {/* title card */}
-      <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-24 sm:px-8 sm:pb-28 lg:px-14">
+      <div className="relative z-10 mt-auto px-5 pt-10 pb-24 sm:px-8 sm:pb-28 lg:px-14">
         <div className={clsx("max-w-4xl transition-all duration-1000 ease-out", showTitle ? "is-shown translate-y-0 opacity-100" : "translate-y-8 opacity-0")}>
           <p className="mb-4 text-sm text-[#aab4dc] sm:text-base">
             Paper-trading season 1, on NSE and MCX
