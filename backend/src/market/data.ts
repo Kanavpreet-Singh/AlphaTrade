@@ -47,13 +47,34 @@ export async function refreshIntraday(symbols?: string[]) {
     for (const [symbol, r] of results) {
       await storeCandles(symbol, "5m", r.candles);
       if (r.quote) {
-        await db.quote.upsert({ where: { symbol }, update: r.quote, create: { symbol, ...r.quote } });
+        const quote = { ...r.quote, prevClose: (await officialPrevClose(symbol, r.quote.updatedAt)) ?? r.quote.prevClose };
+        await db.quote.upsert({ where: { symbol }, update: quote, create: { symbol, ...quote } });
         count++;
       }
     }
   }
   if (failures.length) log.warn({ failures: failures.slice(0, 5), total: failures.length }, "intraday refresh had failures");
   return { count, failures };
+}
+
+/**
+ * The exchange's official previous close comes from the daily bar. It can differ
+ * from the last 5-minute bar: NSE closes are averaged over the final 30 minutes.
+ */
+async function officialPrevClose(symbol: string, asOf: Date) {
+  const sessionDay = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(asOf)}T00:00:00+05:30`);
+  const bar = await db.candle.findFirst({
+    where: { symbol, interval: "1d", time: { lt: sessionDay } },
+    orderBy: { time: "desc" },
+    select: { close: true },
+  });
+  return bar?.close ?? null;
+}
+
+/** True if daily bars are missing or older than five days (fresh install, long downtime). */
+export async function dailyBarsStale() {
+  const latest = await db.candle.findFirst({ where: { interval: "1d", symbol: "NIFTY 50" }, orderBy: { time: "desc" }, select: { time: true } });
+  return !latest || Date.now() - latest.time.getTime() > 5 * 86_400_000;
 }
 
 /** About a year of daily bars for every instrument. */

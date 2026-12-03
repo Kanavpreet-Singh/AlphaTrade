@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import { bullConnection } from "../lib/redis";
+import { dailyBarsStale } from "../market/data";
 
 // Queue topology
 //
@@ -62,4 +63,9 @@ export async function registerSchedules() {
   await queue(QUEUE.maintenance).upsertJobScheduler("holidays", { every: 3600_000 }, { name: "holidays" });
 
   await queue(QUEUE.dispatch).upsertJobScheduler("dispatch", { every: 60_000 }, { name: "dispatch" });
+
+  // Fresh install or long downtime: backfill daily bars now instead of waiting for 08:00.
+  if (await dailyBarsStale()) {
+    await queue(QUEUE.market).add("daily", {}, { jobId: `daily-backfill-${new Date().toISOString().slice(0, 10)}`, ...retry });
+  }
 }
