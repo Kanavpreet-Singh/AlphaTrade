@@ -1,0 +1,243 @@
+"use client";
+
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import clsx from "clsx";
+import type { AgentModel, EquityPoint } from "@/lib/types";
+import { fmtDate, fmtDateTime, pct } from "@/lib/format";
+
+type Series = { id: string; name: string; color: string; dashed?: boolean; points: EquityPoint[] };
+
+const HEIGHT = 380;
+const MARGIN = { top: 14, right: 8, bottom: 0, left: 0 };
+const X_AXIS_H = 28;
+const LABEL_COL = 168;
+
+const RANGES = [
+  { key: "1w", label: "1W", days: 5 },
+  { key: "2w", label: "2W", days: 10 },
+  { key: "all", label: "Since start", days: Infinity },
+] as const;
+const POINTS_PER_DAY = 8;
+
+function useReducedMotion() {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia("(prefers-reduced-motion: reduce)");
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => true,
+  );
+}
+
+export function RaceChart({
+  models,
+  benchmark,
+  startingCapital,
+}: {
+  models: { model: AgentModel; points: EquityPoint[] }[];
+  benchmark: { name: string; points: EquityPoint[] };
+  startingCapital: number;
+}) {
+  const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("all");
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const reduced = useReducedMotion();
+
+  const series: Series[] = useMemo(
+    () => [
+      ...models.map(({ model, points }) => ({
+        id: model.id,
+        name: model.name,
+        color: model.color,
+        dashed: model.kind === "baseline",
+        points,
+      })),
+      { id: "nifty", name: `${benchmark.name} (buy & hold)`, color: "#14202b", dashed: true, points: benchmark.points },
+    ],
+    [models, benchmark],
+  );
+
+  const days = RANGES.find((r) => r.key === range)!.days;
+  const rows = useMemo(() => {
+    const n = series[0].points.length;
+    const from = Number.isFinite(days) ? Math.max(0, n - days * POINTS_PER_DAY) : 0;
+    const out: Record<string, number>[] = [];
+    for (let i = from; i < n; i++) {
+      const row: Record<string, number> = { i, t: series[0].points[i].t };
+      for (const s of series) row[s.id] = (s.points[i].equity / startingCapital - 1) * 100;
+      out.push(row);
+    }
+    return out;
+  }, [series, days, startingCapital]);
+
+  const visible = series.filter((s) => !hidden.has(s.id));
+  const [yMin, yMax] = useMemo(() => {
+    let lo = 0;
+    let hi = 0;
+    for (const r of rows) for (const s of visible) {
+      lo = Math.min(lo, r[s.id]);
+      hi = Math.max(hi, r[s.id]);
+    }
+    return [Math.floor(lo - 0.5), Math.ceil(hi + 0.5)];
+  }, [rows, visible]);
+
+  // Direct labels at the right edge, nudged apart so they never overlap.
+  const labels = useMemo(() => {
+    const plotTop = MARGIN.top;
+    const plotH = HEIGHT - MARGIN.top - MARGIN.bottom - X_AXIS_H;
+    const last = rows[rows.length - 1];
+    const items = visible
+      .map((s) => ({ s, v: last[s.id], y: plotTop + ((yMax - last[s.id]) / (yMax - yMin)) * plotH }))
+      .sort((a, b) => a.y - b.y);
+    const GAP = 34;
+    for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + GAP);
+    const overflow = items.length ? items[items.length - 1].y - (HEIGHT - X_AXIS_H - 8) : 0;
+    if (overflow > 0) items.forEach((it) => (it.y -= overflow));
+    return items;
+  }, [rows, visible, yMin, yMax]);
+
+  const dayTicks = useMemo(() => {
+    const ticks: number[] = [];
+    const step = rows.length > 100 ? 5 : rows.length > 50 ? 2 : 1;
+    let d = 0;
+    rows.forEach((r, idx) => {
+      if (idx % POINTS_PER_DAY === 0) {
+        if (d % step === 0) ticks.push(r.i);
+        d++;
+      }
+    });
+    return ticks;
+  }, [rows]);
+
+  const tByI = useMemo(() => new Map(rows.map((r) => [r.i, r.t])), [rows]);
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Legend. Select a series to show or hide it.">
+          {series.map((s) => {
+            const off = hidden.has(s.id);
+            return (
+              <li key={s.id}>
+                <button
+                  aria-pressed={!off}
+                  onClick={() =>
+                    setHidden((h) => {
+                      const n = new Set(h);
+                      if (n.has(s.id)) n.delete(s.id);
+                      else n.add(s.id);
+                      return n;
+                    })
+                  }
+                  className={clsx("flex items-center gap-2 text-sm", off ? "text-slate line-through" : "text-ink")}
+                >
+                  <svg width="18" height="8" aria-hidden>
+                    <line x1="1" y1="4" x2="17" y2="4" stroke={off ? "#c2c9cc" : s.color} strokeWidth="2.5" strokeDasharray={s.dashed ? "4 3" : undefined} strokeLinecap="round" />
+                  </svg>
+                  {s.name}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex gap-1 rounded-lg bg-porcelain p-1" role="group" aria-label="Time range">
+          {RANGES.map((r) => (
+            <button
+              key={r.key}
+              aria-pressed={range === r.key}
+              onClick={() => setRange(r.key)}
+              className={clsx(
+                "rounded-md px-2.5 py-1 text-sm font-medium",
+                range === r.key ? "bg-surface text-ink shadow-[0_0_0_1px_var(--hairline)]" : "text-slate hover:text-ink",
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="relative" style={{ height: HEIGHT }}>
+        <div className="absolute inset-0" style={{ right: LABEL_COL }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows} margin={MARGIN}>
+              <CartesianGrid vertical={false} stroke="#e3e8e7" />
+              <XAxis
+                dataKey="i"
+                type="number"
+                domain={["dataMin", "dataMax"]}
+                ticks={dayTicks}
+                tickFormatter={(i) => fmtDate(tByI.get(i) ?? 0)}
+                tick={{ fill: "#5b6b78", fontSize: 12 }}
+                axisLine={{ stroke: "#c2c9cc" }}
+                tickLine={false}
+                height={X_AXIS_H}
+              />
+              <YAxis
+                domain={[yMin, yMax]}
+                tickFormatter={(v) => `${v > 0 ? "+" : ""}${v}%`}
+                tick={{ fill: "#5b6b78", fontSize: 12 }}
+                axisLine={false}
+                tickLine={false}
+                width={48}
+                allowDecimals={false}
+              />
+              <Tooltip
+                cursor={{ stroke: "#5b6b78", strokeWidth: 1, strokeDasharray: "3 3" }}
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  const items = [...payload].sort((a, b) => Number(b.value) - Number(a.value));
+                  return (
+                    <div className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm shadow-lg">
+                      <div className="mb-1.5 text-xs text-slate">{fmtDateTime(tByI.get(Number(label)) ?? 0)} IST</div>
+                      {items.map((p) => {
+                        const s = series.find((x) => x.id === p.dataKey)!;
+                        const v = Number(p.value);
+                        return (
+                          <div key={s.id} className="flex items-center justify-between gap-6 py-0.5">
+                            <span className="flex items-center gap-2">
+                              <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+                              {s.name}
+                            </span>
+                            <span className="num font-medium">{pct(v)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                }}
+              />
+              {visible.map((s) => (
+                <Line
+                  key={s.id}
+                  dataKey={s.id}
+                  stroke={s.color}
+                  strokeWidth={s.id === labels[0]?.s.id ? 2.75 : 2}
+                  strokeDasharray={s.dashed ? "5 4" : undefined}
+                  dot={false}
+                  activeDot={{ r: 4.5, stroke: "#fff", strokeWidth: 2 }}
+                  isAnimationActive={!reduced}
+                  animationDuration={1100}
+                  animationEasing="ease-out"
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        <ul className="pointer-events-none absolute top-0 right-0 h-full" style={{ width: LABEL_COL }} aria-hidden>
+          {labels.map(({ s, v, y }) => (
+            <li key={s.id} className="absolute left-3 -translate-y-1/2 leading-tight" style={{ top: y }}>
+              <span className="flex items-center gap-1.5 text-[0.8rem] text-slate">
+                <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+                {s.name.replace(" (buy & hold)", "")}
+              </span>
+              <span className="num block pl-3.5 text-sm font-semibold text-ink">{pct(v)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
