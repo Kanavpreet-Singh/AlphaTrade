@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { getCandles, getDecisions, getInstrument, getModels, getPositions } from "@/lib/api";
 import { CandleChart, type ChartMarker } from "@/components/charts/CandleChart";
 import { DecisionFeed } from "@/components/DecisionFeed";
+import { CountUp } from "@/components/CountUp";
 import { PositionsTable } from "@/components/PositionsTable";
 import { Change, Panel, Stat } from "@/components/ui";
 import { ema, last, macd, rsi } from "@/lib/indicators";
@@ -63,7 +64,7 @@ export default async function InstrumentPage({ params }: PageProps<"/markets/[sy
           <p className="text-slate">{inst.name}</p>
         </div>
         <div className="text-right">
-          <div className="num text-4xl font-bold tracking-tight">₹{price(inst.ltp)}</div>
+          <div className="text-4xl font-bold tracking-tight">₹<CountUp value={inst.ltp} format="price" from={inst.prevClose} /></div>
           <div className="text-base">
             <Change value={inst.ltp - inst.prevClose} kind="inr" /> (<Change value={changePct(inst.ltp, inst.prevClose)} />) today
           </div>

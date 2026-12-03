@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getDecisions, getEquityCurves, getLeaderboard, getModels, getPositions } from "@/lib/api";
 import { EquityChart } from "@/components/charts/EquityChart";
+import { CountUp } from "@/components/CountUp";
 import { DecisionFeed } from "@/components/DecisionFeed";
 import { PositionsTable } from "@/components/PositionsTable";
 import { Change, Panel, Stat } from "@/components/ui";
@@ -41,7 +42,7 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
             Rank {rank + 1} of {board.length}, {model.provider}
           </p>
           <h1 className="mt-1 flex items-center gap-3 text-3xl font-extrabold tracking-tight">
-            <span className="h-4 w-4 rounded-full" style={{ background: model.color }} aria-hidden />
+            <span className="h-4 w-4 rounded-full" style={{ background: model.color, boxShadow: `0 0 18px ${model.color}` }} aria-hidden />
             {model.name}
           </h1>
           <p className="mt-1 text-sm text-slate">
@@ -49,7 +50,7 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
           </p>
         </div>
         <div className="text-right">
-          <div className="num text-4xl font-bold tracking-tight">{inr(stats.equity, 0)}</div>
+          <div className="text-4xl font-bold tracking-tight"><CountUp value={stats.equity} format="inr0" /></div>
           <div>
             <Change value={stats.returnPct} className="font-semibold" /> since start, <Change value={stats.todayPct} /> today
           </div>
@@ -60,7 +61,7 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
         <EquityChart points={points} color={model.color} startingCapital={curves.startingCapital} />
       </Panel>
 
-      <div className="grid grid-cols-2 gap-x-6 gap-y-5 rounded-xl border border-hairline bg-surface p-5 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="stagger grid grid-cols-2 gap-x-6 gap-y-5 rounded-xl border border-hairline bg-surface/80 p-5 sm:grid-cols-4 xl:grid-cols-8">
         <Stat label="Cash"><span className="num">{inr(stats.cash, 0)}</span></Stat>
         <Stat label="Realised P&L"><Change value={stats.realisedPnl} kind="inr" /></Stat>
         <Stat label="Unrealised P&L"><Change value={stats.unrealisedPnl} kind="inr" /></Stat>

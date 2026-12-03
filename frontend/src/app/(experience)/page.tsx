@@ -18,7 +18,7 @@ export default async function Home() {
   const racers = curves.models.map(({ model, points }) => ({
     id: model.id,
     name: model.name,
-    color: model.color === "#8a9099" ? "#aab4c8" : model.color,
+    color: model.color,
     returns: points.map((p) => +toRet(p.equity).toFixed(3)),
   }));
   const skyline = await Promise.all(
@@ -35,7 +35,7 @@ export default async function Home() {
       name: model.name,
       provider: model.provider,
       modelId: model.modelId,
-      color: model.color === "#8a9099" ? "#aab4c8" : model.color,
+      color: model.color,
       kind: model.kind,
       returnPct: stats.returnPct,
       equityLabel: inr(stats.equity, 0),
@@ -89,7 +89,7 @@ export default async function Home() {
     .slice(0, 24)
     .map((d) => {
       const m = modelOf(d.modelId);
-      const color = m.color === "#8a9099" ? "#aab4c8" : m.color;
+      const color = m.color;
       if (d.risk === "rejected") return { id: d.id, color, model: m.name, text: `was blocked opening ${d.symbol}`, tone: "blocked", time: fmtTime(d.at) };
       if (d.action === "close")
         return { id: d.id, color, model: m.name, text: `closed ${d.symbol} for ${d.pnl! >= 0 ? "+" : "−"}${compactInr(Math.abs(d.pnl!))}`, tone: d.pnl! >= 0 ? "gain" : "loss", time: fmtTime(d.at) };

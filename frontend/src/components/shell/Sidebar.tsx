@@ -17,7 +17,7 @@ const NAV = [
 
 export function Sidebar() {
   return (
-    <aside className="sticky top-0 z-20 border-b border-hairline bg-surface lg:h-screen lg:w-56 lg:shrink-0 lg:border-r lg:border-b-0">
+    <aside className="sticky top-0 z-20 border-b border-hairline bg-surface/70 backdrop-blur-md lg:h-screen lg:w-56 lg:shrink-0 lg:border-r lg:border-b-0">
       <div className="flex items-center gap-4 px-4 py-3 lg:flex-col lg:items-stretch lg:px-3 lg:py-5">
         <Link href="/" className="flex items-center gap-2 px-2 lg:mb-6">
           <Logo />
@@ -48,8 +48,8 @@ function NavLinks({ pathname }: { pathname: string | null }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={clsx(
-                  "flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                  active ? "bg-peacock text-white" : "text-slate hover:bg-porcelain hover:text-ink",
+                  "nav-link flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium",
+                  active ? "bg-peacock text-[#141005]" : "text-slate hover:bg-porcelain hover:text-ink",
                 )}
               >
                 <Icon size={17} strokeWidth={2} aria-hidden />
@@ -65,7 +65,7 @@ function Logo() {
   // A rising step line: one move up per trading session.
   return (
     <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
-      <rect width="26" height="26" rx="7" fill="var(--peacock)" />
+      <rect width="26" height="26" rx="7" fill="#0b5d6b" />
       <path d="M5 18h4v-4h4v-3h4V7h4" fill="none" stroke="var(--marigold)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

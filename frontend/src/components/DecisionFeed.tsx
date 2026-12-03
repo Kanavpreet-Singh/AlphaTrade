@@ -18,7 +18,7 @@ export function DecisionFeed({
     return <p className="py-8 text-center text-sm text-slate">No decisions match these filters. Clear a filter to see more.</p>;
   }
   return (
-    <ol className="divide-y divide-hairline">
+    <ol className="stagger divide-y divide-hairline">
       {decisions.map((d) => {
         const model = models.find((m) => m.id === d.modelId)!;
         const blocked = d.risk === "rejected";

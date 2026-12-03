@@ -152,7 +152,7 @@ export function SettingsForm({ models, instruments }: { models: AgentModel[]; in
             <Check size={15} aria-hidden /> Settings saved
           </span>
         )}
-        <button type="submit" className="rounded-lg bg-peacock px-5 py-2.5 font-semibold text-white hover:brightness-110">
+        <button type="submit" className="rounded-lg bg-peacock px-5 py-2.5 font-semibold text-[#141005] hover:brightness-110">
           Save settings
         </button>
       </div>

@@ -47,7 +47,7 @@ export default async function TradesPage({ searchParams }: PageProps<"/trades">)
     <div>
       <PageHeader title="Trades" />
       <div className="mb-5 space-y-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by model">
+        <div className="stagger flex flex-wrap gap-2" role="group" aria-label="Filter by model">
           <Link href={href({ model: "" })} className={chip(!model)} aria-current={!model ? "true" : undefined}>
             All models
           </Link>

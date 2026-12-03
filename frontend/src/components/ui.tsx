@@ -27,7 +27,7 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={clsx("rounded-xl border border-hairline bg-surface", className)}>
+    <section className={clsx("panel rounded-xl border border-hairline bg-surface/80 backdrop-blur-sm", className)}>
       {title && (
         <div className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3">
           <h2 className="text-[0.95rem] font-semibold">{title}</h2>

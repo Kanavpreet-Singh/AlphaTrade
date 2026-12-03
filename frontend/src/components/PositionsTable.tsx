@@ -30,12 +30,12 @@ export function PositionsTable({
             <th className={thR}>P&amp;L</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-hairline">
+        <tbody className="stagger divide-y divide-hairline">
           {positions.map((p) => {
             const pnl = (p.ltp - p.entryPrice) * p.qty * (p.side === "long" ? 1 : -1);
             const pnlPct = ((p.ltp - p.entryPrice) / p.entryPrice) * 100 * (p.side === "long" ? 1 : -1);
             return (
-              <tr key={p.id} className="hover:bg-porcelain/60">
+              <tr key={p.id} className="row-hover">
                 {showModel && (
                   <td className={td}>
                     <ModelChip model={models.find((m) => m.id === p.modelId)!} size="sm" />

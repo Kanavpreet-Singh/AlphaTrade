@@ -13,13 +13,13 @@ import { gaussian, hashString, mulberry32, round2, roundTick, tradingDays } from
 
 export const STARTING_CAPITAL = 10_00_000;
 
-// Categorical slots validated for CVD separation on a white surface.
+// Categorical slots (dark steps) validated for CVD separation on the dark panel surface.
 export const MODELS: AgentModel[] = [
-  { id: "claude", name: "Claude Opus 5.5", provider: "Anthropic", modelId: "claude-opus-5-5", color: "#257de0", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
-  { id: "deepseek", name: "DeepSeek", provider: "DeepSeek", modelId: "deepseek-chat", color: "#f47230", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
-  { id: "qwen", name: "Qwen", provider: "Alibaba Cloud", modelId: "qwen-max", color: "#00b894", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
-  { id: "gemini", name: "Gemini", provider: "Google", modelId: "gemini-pro", color: "#6a4ce2", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
-  { id: "baseline", name: "EMA crossover", provider: "Rule-based", modelId: "ema-20-50", color: "#8a9099", kind: "baseline", startingCapital: STARTING_CAPITAL, cycleMinutes: 15, enabled: true },
+  { id: "claude", name: "Claude Opus 5.5", provider: "Anthropic", modelId: "claude-opus-5-5", color: "#338ced", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
+  { id: "deepseek", name: "DeepSeek", provider: "DeepSeek", modelId: "deepseek-chat", color: "#e76624", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
+  { id: "qwen", name: "Qwen", provider: "Alibaba Cloud", modelId: "qwen-max", color: "#00a888", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
+  { id: "gemini", name: "Gemini", provider: "Google", modelId: "gemini-pro", color: "#9887ef", kind: "llm", startingCapital: STARTING_CAPITAL, cycleMinutes: 5, enabled: true },
+  { id: "baseline", name: "EMA crossover", provider: "Rule-based", modelId: "ema-20-50", color: "#aab4c8", kind: "baseline", startingCapital: STARTING_CAPITAL, cycleMinutes: 15, enabled: true },
 ];
 
 const TARGET_RETURN: Record<string, number> = {

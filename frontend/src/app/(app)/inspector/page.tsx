@@ -38,7 +38,7 @@ export default async function InspectorPage({ searchParams }: PageProps<"/inspec
             </form>
           }
         >
-          <ul className="divide-y divide-hairline">
+          <ul className="stagger divide-y divide-hairline">
             {list.slice(0, 120).map((inv) => {
               const m = models.find((x) => x.id === inv.modelId)!;
               const tool = inv.toolCalls[0];

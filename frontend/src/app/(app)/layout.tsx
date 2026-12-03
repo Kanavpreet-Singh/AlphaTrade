@@ -5,7 +5,7 @@ import { getIndices, USING_SAMPLE_DATA } from "@/lib/api";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const indices = await getIndices();
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row">
+    <div className="app-bg flex min-h-screen flex-col lg:flex-row">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar indices={indices} />

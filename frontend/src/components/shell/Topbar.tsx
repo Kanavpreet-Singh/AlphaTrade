@@ -5,7 +5,7 @@ import { KillSwitch } from "./KillSwitch";
 
 export function Topbar({ indices }: { indices: IndexQuote[] }) {
   return (
-    <header className="flex items-center gap-4 border-b border-hairline bg-surface px-4 sm:px-6">
+    <header className="flex items-center gap-4 border-b border-hairline bg-surface/70 px-4 backdrop-blur-md sm:px-6">
       <div className="relative min-w-0 flex-1 overflow-hidden py-3" aria-label="Index prices">
         <div className="ticker-track flex w-max gap-8">
           {[...indices, ...indices].map((q, i) => {

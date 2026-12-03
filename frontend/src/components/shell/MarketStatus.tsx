@@ -26,7 +26,7 @@ export function MarketStatus() {
   return (
     <div className="hidden shrink-0 items-center gap-2 text-sm md:flex" title={status.detail}>
       <span
-        className={`h-2 w-2 rounded-full ${status.open ? "bg-gain" : ""}`}
+        className={`h-2 w-2 rounded-full ${status.open ? "live-dot bg-gain" : ""}`}
         style={status.open ? undefined : { background: "var(--axis)" }}
         aria-hidden
       />

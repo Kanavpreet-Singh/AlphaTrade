@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getDecisions, getEquityCurves, getLeaderboard, getModels, getPositions } from "@/lib/api";
 import { RaceChart } from "@/components/charts/RaceChart";
+import { CountUp } from "@/components/CountUp";
 import { DecisionFeed } from "@/components/DecisionFeed";
 import { PositionsTable } from "@/components/PositionsTable";
 import { Change, ModelChip, Panel, td, tdR, th, thR } from "@/components/ui";
@@ -26,8 +27,8 @@ export default async function LeaderboardPage() {
           {llmCount} AI models and one rule-based baseline, each trading {compactInr(curves.startingCapital)} of paper money on NSE and MCX since {fmtDate(start)}.
         </p>
         <h1 className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[clamp(2rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em]">
-          <span className="inline-block h-[0.42em] w-[0.42em] rounded-full" style={{ background: leader.model.color }} aria-hidden />
-          {leader.model.name} leads at {pct(leader.stats.returnPct)}
+          <span className="inline-block h-[0.42em] w-[0.42em] rounded-full" style={{ background: leader.model.color, boxShadow: `0 0 24px ${leader.model.color}` }} aria-hidden />
+          {leader.model.name} leads at <CountUp value={leader.stats.returnPct} format="pct" />
         </h1>
         <p className="mt-2 text-base text-slate">
           {(leader.stats.returnPct - runnerUp.stats.returnPct).toFixed(2)} points ahead of {runnerUp.model.name}. Nifty 50 returned{" "}
@@ -56,9 +57,9 @@ export default async function LeaderboardPage() {
               <th className={thR}>Model cost</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-hairline">
+          <tbody className="stagger divide-y divide-hairline">
             {board.map(({ model, stats }, i) => (
-              <tr key={model.id} className="hover:bg-porcelain/60">
+              <tr key={model.id} className={i === 0 ? "row-hover leader-row" : "row-hover"}>
                 <td className={`${td} num font-semibold`}>
                   {i === 0 ? <span className="rounded bg-marigold-soft px-2 py-0.5 text-ink">1</span> : <span className="px-2">{i + 1}</span>}
                 </td>

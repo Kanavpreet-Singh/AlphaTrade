@@ -23,12 +23,12 @@ export function EquityChart({ points, color, startingCapital }: { points: Equity
               <stop offset="100%" stopColor={color} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid vertical={false} stroke="#e3e8e7" />
-          <XAxis dataKey="i" type="number" domain={["dataMin", "dataMax"]} ticks={ticks} tickFormatter={(i) => fmtDate(data[i]?.t ?? 0)} tick={{ fill: "#5b6b78", fontSize: 12 }} axisLine={{ stroke: "#c2c9cc" }} tickLine={false} />
-          <YAxis domain={[lo - pad, hi + pad]} tickFormatter={(v) => compactInr(v)} tick={{ fill: "#5b6b78", fontSize: 12 }} axisLine={false} tickLine={false} width={78} />
-          <ReferenceLine y={startingCapital} stroke="#5b6b78" strokeDasharray="3 3" label={{ value: "Starting capital", position: "insideBottomLeft", fill: "#5b6b78", fontSize: 11 }} />
+          <CartesianGrid vertical={false} stroke="#1c2650" />
+          <XAxis dataKey="i" type="number" domain={["dataMin", "dataMax"]} ticks={ticks} tickFormatter={(i) => fmtDate(data[i]?.t ?? 0)} tick={{ fill: "#8c96c4", fontSize: 12 }} axisLine={{ stroke: "#2c3666" }} tickLine={false} />
+          <YAxis domain={[lo - pad, hi + pad]} tickFormatter={(v) => compactInr(v)} tick={{ fill: "#8c96c4", fontSize: 12 }} axisLine={false} tickLine={false} width={78} />
+          <ReferenceLine y={startingCapital} stroke="#8c96c4" strokeDasharray="3 3" label={{ value: "Starting capital", position: "insideBottomLeft", fill: "#8c96c4", fontSize: 11 }} />
           <Tooltip
-            cursor={{ stroke: "#5b6b78", strokeDasharray: "3 3" }}
+            cursor={{ stroke: "#8c96c4", strokeDasharray: "3 3" }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const d = payload[0].payload as (typeof data)[number];
@@ -40,7 +40,7 @@ export function EquityChart({ points, color, startingCapital }: { points: Equity
               );
             }}
           />
-          <Area dataKey="v" stroke={color} strokeWidth={2} fill={`url(#${gid})`} isAnimationActive={false} activeDot={{ r: 4.5, stroke: "#fff", strokeWidth: 2 }} />
+          <Area dataKey="v" stroke={color} strokeWidth={2} fill={`url(#${gid})`} isAnimationActive={false} activeDot={{ r: 4.5, stroke: "#0c1433", strokeWidth: 2 }} />
         </AreaChart>
       </ResponsiveContainer>
     </div>

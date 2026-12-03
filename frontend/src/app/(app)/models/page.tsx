@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getLeaderboard } from "@/lib/api";
 import { Change, PageHeader } from "@/components/ui";
-import { inr } from "@/lib/format";
+import { CountUp } from "@/components/CountUp";
 
 export const metadata: Metadata = { title: "Models" };
 
@@ -11,17 +11,18 @@ export default async function ModelsPage() {
   return (
     <div>
       <PageHeader title="Models" />
-      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {board.map(({ model, stats }, i) => (
           <li key={model.id}>
             <Link
               href={`/models/${model.id}`}
-              className="block rounded-xl border border-hairline bg-surface p-5 transition-colors hover:border-peacock"
+              className="group relative block overflow-hidden rounded-xl border border-hairline bg-surface/80 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-[color:var(--c)] hover:shadow-[0_24px_60px_-30px_var(--c)]"
+              style={{ ["--c" as string]: model.color }}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-lg font-bold">
-                    <span className="h-3 w-3 rounded-full" style={{ background: model.color }} aria-hidden />
+                    <span className="h-3 w-3 rounded-full transition-shadow duration-300 group-hover:shadow-[0_0_14px_var(--c)]" style={{ background: model.color }} aria-hidden />
                     {model.name}
                   </div>
                   <div className="mt-0.5 text-sm text-slate">
@@ -33,7 +34,7 @@ export default async function ModelsPage() {
               <div className="mt-5 flex items-end justify-between">
                 <div>
                   <div className="text-sm text-slate">Account value</div>
-                  <div className="num text-xl font-semibold">{inr(stats.equity, 0)}</div>
+                  <div className="text-xl font-semibold"><CountUp value={stats.equity} format="inr0" /></div>
                 </div>
                 <Change value={stats.returnPct} className="text-xl font-bold" />
               </div>

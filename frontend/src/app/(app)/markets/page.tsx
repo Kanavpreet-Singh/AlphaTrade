@@ -6,6 +6,7 @@ import { getCandles, getIndices, getInstruments, getModels, getOptionChain, getP
 import { Change, PageHeader, Panel, Tabs, td, tdR, th, thR } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { OptionChain } from "@/components/OptionChain";
+import { CountUp } from "@/components/CountUp";
 import { changePct, compactNum, fmtDate, price } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Markets" };
@@ -53,13 +54,13 @@ export default async function MarketsPage({ searchParams }: PageProps<"/markets"
         </form>
       </PageHeader>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {indices.map((ix) => {
           const ch = changePct(ix.value, ix.prevClose);
           return (
-            <div key={ix.symbol} className="rounded-xl border border-hairline bg-surface px-4 py-3">
+            <div key={ix.symbol} className="panel rounded-xl border border-hairline bg-surface/80 px-4 py-3">
               <div className="text-sm text-slate">{ix.name}</div>
-              <div className="num mt-1 text-lg font-semibold">{price(ix.value)}</div>
+              <div className="mt-1 text-lg font-semibold"><CountUp value={ix.value} format="price" /></div>
               <div className="text-sm">
                 <Change value={ix.value - ix.prevClose} kind="inr" /> <Change value={ch} className="text-xs" />
               </div>
@@ -117,11 +118,11 @@ export default async function MarketsPage({ searchParams }: PageProps<"/markets"
                   <th className={th}>Held by</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline">
+              <tbody className="stagger divide-y divide-hairline">
                 {instruments.map((i) => {
                   const holders = models.filter((m) => positions.some((p) => p.modelId === m.id && p.symbol === i.symbol));
                   return (
-                    <tr key={i.symbol} className="hover:bg-porcelain/60">
+                    <tr key={i.symbol} className="row-hover">
                       <td className={td}>
                         <Link href={`/markets/${encodeURIComponent(i.symbol)}`} className="font-semibold hover:underline">
                           {i.symbol}

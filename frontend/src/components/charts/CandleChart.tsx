@@ -19,9 +19,9 @@ import { price } from "@/lib/format";
 
 export type ChartMarker = { time: number; side: "long" | "short"; action: "open" | "close"; color: string; label: string };
 
-const GAIN = "#0f7a47";
-const LOSS = "#c2362b";
-const EMA_COLOR = "#0b5d6b";
+const GAIN = "#4fd69c";
+const LOSS = "#ff7a7f";
+const EMA_COLOR = "#8fc0ff";
 
 export function CandleChart({ candles, markers }: { candles: Candle[]; markers: ChartMarker[] }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -35,16 +35,16 @@ export function CandleChart({ candles, markers }: { candles: Candle[]; markers: 
     const chart = createChart(el, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#5b6b78",
+        background: { type: ColorType.Solid, color: "#0c1433" },
+        textColor: "#8c96c4",
         fontFamily: "var(--font-schibsted), system-ui, sans-serif",
         fontSize: 12,
         attributionLogo: false,
-        panes: { separatorColor: "#e3e8e7", enableResize: false },
+        panes: { separatorColor: "#1c2650", enableResize: false },
       },
-      grid: { vertLines: { visible: false }, horzLines: { color: "#eef1f0" } },
-      rightPriceScale: { borderColor: "#c2c9cc" },
-      timeScale: { borderColor: "#c2c9cc" },
+      grid: { vertLines: { visible: false }, horzLines: { color: "#141d42" } },
+      rightPriceScale: { borderColor: "#2c3666" },
+      timeScale: { borderColor: "#2c3666" },
       crosshair: { mode: CrosshairMode.Magnet },
       localization: { priceFormatter: (p: number) => price(p) },
     });
@@ -68,23 +68,23 @@ export function CandleChart({ candles, markers }: { candles: Candle[]; markers: 
 
     const vol = chart.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    vol.setData(candles.map((c) => ({ time: t(c), value: c.volume, color: c.close >= c.open ? "rgba(15,122,71,0.22)" : "rgba(194,54,43,0.22)" })));
+    vol.setData(candles.map((c) => ({ time: t(c), value: c.volume, color: c.close >= c.open ? "rgba(79,214,156,0.22)" : "rgba(255,122,127,0.22)" })));
 
     const m = macd(closes);
     const histS = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, 1);
-    histS.setData(candles.flatMap((c, i) => (m.hist[i] === null ? [] : [{ time: t(c), value: m.hist[i] as number, color: (m.hist[i] as number) >= 0 ? "rgba(15,122,71,0.55)" : "rgba(194,54,43,0.55)" }])));
+    histS.setData(candles.flatMap((c, i) => (m.hist[i] === null ? [] : [{ time: t(c), value: m.hist[i] as number, color: (m.hist[i] as number) >= 0 ? "rgba(79,214,156,0.55)" : "rgba(255,122,127,0.55)" }])));
     chart
-      .addSeries(LineSeries, { color: "#14202b", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 1)
+      .addSeries(LineSeries, { color: "#e8ecff", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 1)
       .setData(candles.flatMap((c, i) => (m.line[i] === null ? [] : [{ time: t(c), value: m.line[i] as number }])));
     chart
-      .addSeries(LineSeries, { color: "#e3a21a", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 1)
+      .addSeries(LineSeries, { color: "#f2b33d", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 1)
       .setData(candles.flatMap((c, i) => (m.signal[i] === null ? [] : [{ time: t(c), value: m.signal[i] as number }])));
 
     const r = rsi(closes);
-    const rsiS = chart.addSeries(LineSeries, { color: "#6a4ce2", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }, 2);
+    const rsiS = chart.addSeries(LineSeries, { color: "#9887ef", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }, 2);
     rsiS.setData(candles.flatMap((c, i) => (r[i] === null ? [] : [{ time: t(c), value: r[i] as number }])));
-    rsiS.createPriceLine({ price: 70, color: "#c2c9cc", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
-    rsiS.createPriceLine({ price: 30, color: "#c2c9cc", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
+    rsiS.createPriceLine({ price: 70, color: "#2c3666", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
+    rsiS.createPriceLine({ price: 30, color: "#2c3666", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
 
     const panes = chart.panes();
     panes[0]?.setHeight(300);
@@ -133,9 +133,9 @@ export function CandleChart({ candles, markers }: { candles: Candle[]; markers: 
         </span>
         <span className="ml-auto flex flex-wrap gap-4 text-slate">
           <Key color={EMA_COLOR} label="EMA 20" />
-          <Key color="#14202b" label="MACD" />
-          <Key color="#e3a21a" label="Signal" />
-          <Key color="#6a4ce2" label="RSI 14" />
+          <Key color="#e8ecff" label="MACD" />
+          <Key color="#f2b33d" label="Signal" />
+          <Key color="#9887ef" label="RSI 14" />
         </span>
       </div>
       <div ref={ref} className="h-[500px] w-full" role="img" aria-label="Daily price chart with EMA 20, volume, MACD and RSI panes, plus model trade markers" />

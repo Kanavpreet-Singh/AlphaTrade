@@ -54,7 +54,7 @@ export function RaceChart({
         dashed: model.kind === "baseline",
         points,
       })),
-      { id: "nifty", name: `${benchmark.name} (buy & hold)`, color: "#14202b", dashed: true, points: benchmark.points },
+      { id: "nifty", name: `${benchmark.name} (buy & hold)`, color: "#e8ecff", dashed: true, points: benchmark.points },
     ],
     [models, benchmark],
   );
@@ -134,7 +134,7 @@ export function RaceChart({
                   className={clsx("flex items-center gap-2 text-sm", off ? "text-slate line-through" : "text-ink")}
                 >
                   <svg width="18" height="8" aria-hidden>
-                    <line x1="1" y1="4" x2="17" y2="4" stroke={off ? "#c2c9cc" : s.color} strokeWidth="2.5" strokeDasharray={s.dashed ? "4 3" : undefined} strokeLinecap="round" />
+                    <line x1="1" y1="4" x2="17" y2="4" stroke={off ? "#2c3666" : s.color} strokeWidth="2.5" strokeDasharray={s.dashed ? "4 3" : undefined} strokeLinecap="round" />
                   </svg>
                   {s.name}
                 </button>
@@ -163,29 +163,29 @@ export function RaceChart({
         <div className="absolute inset-0" style={{ right: LABEL_COL }}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows} margin={MARGIN}>
-              <CartesianGrid vertical={false} stroke="#e3e8e7" />
+              <CartesianGrid vertical={false} stroke="#1c2650" />
               <XAxis
                 dataKey="i"
                 type="number"
                 domain={["dataMin", "dataMax"]}
                 ticks={dayTicks}
                 tickFormatter={(i) => fmtDate(tByI.get(i) ?? 0)}
-                tick={{ fill: "#5b6b78", fontSize: 12 }}
-                axisLine={{ stroke: "#c2c9cc" }}
+                tick={{ fill: "#8c96c4", fontSize: 12 }}
+                axisLine={{ stroke: "#2c3666" }}
                 tickLine={false}
                 height={X_AXIS_H}
               />
               <YAxis
                 domain={[yMin, yMax]}
                 tickFormatter={(v) => `${v > 0 ? "+" : ""}${v}%`}
-                tick={{ fill: "#5b6b78", fontSize: 12 }}
+                tick={{ fill: "#8c96c4", fontSize: 12 }}
                 axisLine={false}
                 tickLine={false}
                 width={48}
                 allowDecimals={false}
               />
               <Tooltip
-                cursor={{ stroke: "#5b6b78", strokeWidth: 1, strokeDasharray: "3 3" }}
+                cursor={{ stroke: "#8c96c4", strokeWidth: 1, strokeDasharray: "3 3" }}
                 content={({ active, payload, label }) => {
                   if (!active || !payload?.length) return null;
                   const items = [...payload].sort((a, b) => Number(b.value) - Number(a.value));
@@ -217,7 +217,7 @@ export function RaceChart({
                   strokeWidth={s.id === labels[0]?.s.id ? 2.75 : 2}
                   strokeDasharray={s.dashed ? "5 4" : undefined}
                   dot={false}
-                  activeDot={{ r: 4.5, stroke: "#fff", strokeWidth: 2 }}
+                  activeDot={{ r: 4.5, stroke: "#0c1433", strokeWidth: 2 }}
                   isAnimationActive={!reduced}
                   animationDuration={1100}
                   animationEasing="ease-out"

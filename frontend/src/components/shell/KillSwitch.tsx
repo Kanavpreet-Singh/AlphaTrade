@@ -13,7 +13,7 @@ export function KillSwitch() {
       <div role="alertdialog" aria-label="Confirm pause" className="flex shrink-0 items-center gap-2 text-sm">
         <span className="hidden sm:inline">Pause every model?</span>
         <button
-          className="rounded-md bg-loss px-3 py-1.5 font-semibold text-white"
+          className="rounded-md bg-loss px-3 py-1.5 font-semibold text-[#1a0506]"
           onClick={() => {
             setPaused(true);
             setConfirming(false);
