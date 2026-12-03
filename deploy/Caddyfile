@@ -1,0 +1,14 @@
+# Load balancer for the API replicas. Docker's DNS returns one address per
+# replica; Caddy re-resolves every 10 s, so `--scale api=N` needs no restart.
+:4000 {
+	reverse_proxy {
+		dynamic a api 4000 {
+			refresh 10s
+		}
+		lb_policy round_robin
+		health_uri /api/health
+		health_interval 10s
+		# Stream Server-Sent Events immediately instead of buffering them.
+		flush_interval -1
+	}
+}

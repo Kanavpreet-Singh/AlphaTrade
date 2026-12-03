@@ -1,5 +1,5 @@
 # Full stack: docker compose -f docker-compose.prod.yml up -d --build
-# Scale horizontally:  --scale api=3 --scale worker=2  (put a load balancer in front of api)
+# Scale horizontally:  --scale api=3 --scale worker=2  (the gateway load-balances api replicas)
 # Secrets come from .env next to this file (see .env.example).
 
 x-backend: &backend
@@ -55,7 +55,15 @@ services:
       ROLE: api
       DATABASE_URL: postgresql://alphatrade:${POSTGRES_PASSWORD:-alphatrade}@db:5432/alphatrade?schema=public
       REDIS_URL: redis://redis:6379
+    # No host port: replicas sit behind the gateway.
+    expose: ["4000"]
+
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro"]
     ports: ["4000:4000"]
+    depends_on: [api]
 
   worker:
     <<: *backend
