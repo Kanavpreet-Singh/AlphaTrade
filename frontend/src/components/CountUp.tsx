@@ -11,7 +11,8 @@ const FORMATS = {
 } as const;
 
 /** Counts from a nearby value up to `value` once, on mount. */
-export function CountUp({ value, format, from, duration = 1100 }: { value: number; format: keyof typeof FORMATS; from?: number; duration?: number }) {
+/** `tabular` aligns digits in tables; turn it off for large display numbers. */
+export function CountUp({ value, format, from, duration = 1100, tabular = true }: { value: number; format: keyof typeof FORMATS; from?: number; duration?: number; tabular?: boolean }) {
   const start = from ?? (format === "pct" ? 0 : value * 0.96);
   const [v, setV] = useState(value);
   const ran = useRef(false);
@@ -30,5 +31,5 @@ export function CountUp({ value, format, from, duration = 1100 }: { value: numbe
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [value, start, duration]);
-  return <span className="num">{FORMATS[format](v)}</span>;
+  return <span className={tabular ? "num" : undefined}>{FORMATS[format](v)}</span>;
 }

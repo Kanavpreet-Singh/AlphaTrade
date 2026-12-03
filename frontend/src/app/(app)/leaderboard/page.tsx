@@ -28,7 +28,7 @@ export default async function LeaderboardPage() {
         </p>
         <h1 className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[clamp(2rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em]">
           <span className="inline-block h-[0.42em] w-[0.42em] rounded-full" style={{ background: leader.model.color, boxShadow: `0 0 24px ${leader.model.color}` }} aria-hidden />
-          {leader.model.name} leads at <CountUp value={leader.stats.returnPct} format="pct" />
+          {leader.model.name} leads at <CountUp value={leader.stats.returnPct} format="pct" tabular={false} />
         </h1>
         <p className="mt-2 text-base text-slate">
           {(leader.stats.returnPct - runnerUp.stats.returnPct).toFixed(2)} points ahead of {runnerUp.model.name}. Nifty 50 returned{" "}

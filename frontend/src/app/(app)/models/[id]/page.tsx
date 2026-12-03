@@ -50,7 +50,7 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
           </p>
         </div>
         <div className="text-right">
-          <div className="text-4xl font-bold tracking-tight"><CountUp value={stats.equity} format="inr0" /></div>
+          <div className="text-4xl font-bold tracking-tight"><CountUp value={stats.equity} format="inr0" tabular={false} /></div>
           <div>
             <Change value={stats.returnPct} className="font-semibold" /> since start, <Change value={stats.todayPct} /> today
           </div>

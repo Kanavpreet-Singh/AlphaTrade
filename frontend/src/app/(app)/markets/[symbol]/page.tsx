@@ -64,7 +64,7 @@ export default async function InstrumentPage({ params }: PageProps<"/markets/[sy
           <p className="text-slate">{inst.name}</p>
         </div>
         <div className="text-right">
-          <div className="text-4xl font-bold tracking-tight">₹<CountUp value={inst.ltp} format="price" from={inst.prevClose} /></div>
+          <div className="text-4xl font-bold tracking-tight">₹<CountUp value={inst.ltp} format="price" from={inst.prevClose} tabular={false} /></div>
           <div className="text-base">
             <Change value={inst.ltp - inst.prevClose} kind="inr" /> (<Change value={changePct(inst.ltp, inst.prevClose)} />) today
           </div>
