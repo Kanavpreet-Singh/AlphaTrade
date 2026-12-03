@@ -4,6 +4,7 @@
 import { config } from "./config";
 import { db, getSettings } from "./db";
 import { UNIVERSE } from "./market/universe";
+import { NSE_HOLIDAYS } from "./market/holidays";
 
 export const COMPETITORS = [
   { id: "claude", name: "Claude Opus 5.5", provider: "anthropic", providerLabel: "Anthropic", modelId: "claude-opus-5-5", color: "#338ced", kind: "llm" },
@@ -23,6 +24,7 @@ export async function seed() {
       lotSize: u.lotSize ?? 1,
       marginRate: u.marginRate ?? 1,
       yahooSymbol: u.yahooSymbol,
+      dataSource: "yahoo",
     };
     await db.instrument.upsert({
       where: { symbol: u.symbol },
@@ -42,11 +44,14 @@ export async function seed() {
       },
     });
   }
+  for (const h of NSE_HOLIDAYS) {
+    await db.marketHoliday.upsert({ where: { date: new Date(h.date) }, update: { description: h.description }, create: { date: new Date(h.date), description: h.description } });
+  }
   await getSettings();
 }
 
 // Run directly: `npm run seed`
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/seed.ts")) {
+if (/seed\.(ts|js)$/.test(process.argv[1] ?? "")) {
   seed()
     .then(async () => {
       console.log(`Seeded ${UNIVERSE.length} instruments and ${COMPETITORS.length} models.`);

@@ -1,136 +1,133 @@
+import { config } from "../config";
 import { db } from "../db";
-import { UNIVERSE } from "./universe";
+import { child } from "../lib/logger";
+import { marketDataFailures } from "../lib/metrics";
+import { mapPool } from "../lib/pool";
+import { instrumentsDump, frontMonth, kite, kiteReady, storeNiftyOptionContracts } from "./providers/kite";
+import type { FetchedCandle, MarketDataProvider, ProviderInstrument } from "./providers/types";
+import { yahoo } from "./providers/yahoo";
 
-// Market data from Yahoo Finance's public chart endpoint (about 15 minutes
-// delayed for NSE). The chart metadata carries the latest price, previous close
-// and day range, so one call per symbol gives both the quote and the candles.
-// Swap this file for a broker feed (e.g. Kite Connect) for real-time data.
+const log = child("market-data");
+const PROVIDERS: Record<string, MarketDataProvider> = { yahoo, kite };
 
-const bySymbol = new Map(UNIVERSE.map((u) => [u.symbol, u]));
-
-type ChartResponse = {
-  chart: {
-    result?: {
-      meta: {
-        regularMarketPrice?: number;
-        chartPreviousClose?: number;
-        previousClose?: number;
-        regularMarketDayHigh?: number;
-        regularMarketDayLow?: number;
-        regularMarketVolume?: number;
-        regularMarketTime?: number;
-      };
-      timestamp?: number[];
-      indicators: { quote: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[]; volume: (number | null)[] }[] };
-    }[];
-    error?: { description: string } | null;
-  };
-};
-
-async function fetchChart(yahooSymbol: string, interval: "5m" | "1d", range: string) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=${interval}&range=${range}`;
-  const res = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AlphaTrade/1.0)" },
-    signal: AbortSignal.timeout(15_000),
+async function activeInstruments(symbols?: string[]) {
+  const rows = await db.instrument.findMany({
+    where: symbols ? { symbol: { in: symbols } } : {},
+    select: { symbol: true, dataSource: true, yahooSymbol: true, kiteSymbol: true, kiteToken: true },
   });
-  if (!res.ok) throw new Error(`Yahoo ${res.status} for ${yahooSymbol}`);
-  const body = (await res.json()) as ChartResponse;
-  const r = body.chart.result?.[0];
-  if (!r) throw new Error(body.chart.error?.description ?? `No data for ${yahooSymbol}`);
-  return r;
-}
-
-async function store(symbol: string, interval: "5m" | "1d", range: string) {
-  const u = bySymbol.get(symbol);
-  if (!u) throw new Error(`Unknown symbol ${symbol}`);
-  const r = await fetchChart(u.yahooSymbol, interval, range);
-  const q = r.indicators.quote[0] ?? { open: [], high: [], low: [], close: [], volume: [] };
-  const rows = (r.timestamp ?? [])
-    .map((t, i) => ({
-      symbol,
-      interval,
-      time: new Date(t * 1000),
-      open: q.open[i],
-      high: q.high[i],
-      low: q.low[i],
-      close: q.close[i],
-      volume: q.volume[i] ?? 0,
-    }))
-    .filter((c): c is typeof c & { open: number; high: number; low: number; close: number } =>
-      c.open != null && c.high != null && c.low != null && c.close != null,
-    );
-
-  if (rows.length) {
-    await db.$transaction([
-      db.candle.deleteMany({ where: { symbol, interval, time: { gte: rows[0].time } } }),
-      db.candle.createMany({ data: rows, skipDuplicates: true }),
-    ]);
+  const kiteOn = await kiteReady();
+  const groups = new Map<string, ProviderInstrument[]>();
+  for (const r of rows) {
+    if (r.dataSource === "kite" && !kiteOn) continue;
+    const list = groups.get(r.dataSource) ?? [];
+    list.push(r);
+    groups.set(r.dataSource, list);
   }
-
-  // Quote from chart metadata.
-  const m = r.meta;
-  const ltp = m.regularMarketPrice ?? rows.at(-1)?.close;
-  if (ltp != null) {
-    const today = interval === "1d" ? rows.at(-1) : undefined;
-    const data = {
-      ltp,
-      prevClose: m.chartPreviousClose ?? m.previousClose ?? ltp,
-      open: today?.open ?? rows.find((c) => c.time >= startOfIstDay())?.open ?? ltp,
-      high: m.regularMarketDayHigh ?? ltp,
-      low: m.regularMarketDayLow ?? ltp,
-      volume: m.regularMarketVolume ?? 0,
-      updatedAt: m.regularMarketTime ? new Date(m.regularMarketTime * 1000) : new Date(),
-    };
-    // chartPreviousClose is the close before the requested range, not yesterday's.
-    // Take yesterday's close from the candles instead.
-    if (interval === "1d" && rows.length >= 2) data.prevClose = rows.at(-2)!.close;
-    if (interval === "5m") {
-      const dayStart = startOfIstDay();
-      const lastLatest = rows.at(-1)?.time;
-      // If today has no bars yet (holiday/pre-open), "today" is the latest session.
-      const cutoff = lastLatest && lastLatest < dayStart ? startOfIstDayOf(lastLatest) : dayStart;
-      const before = rows.filter((c) => c.time < cutoff).at(-1);
-      if (before) data.prevClose = before.close;
-      const firstToday = rows.find((c) => c.time >= cutoff);
-      if (firstToday) data.open = firstToday.open;
-    }
-    await db.quote.upsert({ where: { symbol }, update: data, create: { symbol, ...data } });
-  }
-  return rows.length;
+  return groups;
 }
 
-function startOfIstDayOf(d: Date) {
-  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
-  return new Date(`${ymd}T00:00:00+05:30`);
+async function storeCandles(symbol: string, interval: "5m" | "1d", candles: FetchedCandle[]) {
+  if (!candles.length) return;
+  // Replace the fetched window so a still-forming bar gets updated.
+  await db.$transaction([
+    db.candle.deleteMany({ where: { symbol, interval, time: { gte: candles[0].time } } }),
+    db.candle.createMany({ data: candles.map((c) => ({ symbol, interval, ...c })), skipDuplicates: true }),
+  ]);
 }
-const startOfIstDay = () => startOfIstDayOf(new Date());
 
-async function pool<T>(items: T[], concurrency: number, fn: (item: T) => Promise<unknown>) {
-  const queue = [...items];
+/** Latest quotes and 5-minute bars for every instrument (or the given ones). */
+export async function refreshIntraday(symbols?: string[]) {
   const failures: string[] = [];
-  await Promise.all(
-    Array.from({ length: concurrency }, async () => {
-      while (queue.length) {
-        const item = queue.shift()!;
-        try {
-          await fn(item);
-        } catch (e) {
-          failures.push(`${String(item)}: ${(e as Error).message}`);
-        }
+  let count = 0;
+  for (const [source, insts] of await activeInstruments(symbols)) {
+    const provider = PROVIDERS[source];
+    const { results, failures: f } = await provider.intraday(insts);
+    if (f.length) marketDataFailures.inc({ provider: source }, f.length);
+    failures.push(...f);
+    for (const [symbol, r] of results) {
+      await storeCandles(symbol, "5m", r.candles);
+      if (r.quote) {
+        await db.quote.upsert({ where: { symbol }, update: r.quote, create: { symbol, ...r.quote } });
+        count++;
       }
-    }),
-  );
+    }
+  }
+  if (failures.length) log.warn({ failures: failures.slice(0, 5), total: failures.length }, "intraday refresh had failures");
+  return { count, failures };
+}
+
+/** About a year of daily bars for every instrument. */
+export async function refreshDaily(symbols?: string[]) {
+  const failures: string[] = [];
+  for (const [source, insts] of await activeInstruments(symbols)) {
+    const provider = PROVIDERS[source];
+    failures.push(
+      ...(await mapPool(insts, source === "kite" ? 3 : 6, async (i) => storeCandles(i.symbol, "1d", await provider.daily(i)), (i) => i.symbol)),
+    );
+  }
+  if (failures.length) log.warn({ failures: failures.slice(0, 5) }, "daily refresh had failures");
   return failures;
 }
 
-/** Intraday refresh: 5-minute candles for today plus the live quote. */
-export function refreshIntraday(symbols: string[]) {
-  return pool(symbols, 4, (s) => store(s, "5m", "5d"));
-}
+// Underlyings that get a front-month future when Kite is configured.
+const INDEX_FUTURES = [
+  { name: "NIFTY", label: "Nifty 50 futures", margin: 0.12 },
+  { name: "BANKNIFTY", label: "Bank Nifty futures", margin: 0.12 },
+  { name: "FINNIFTY", label: "Fin Nifty futures", margin: 0.12 },
+];
+const STOCK_FUTURES = ["RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN"];
+const MCX_FUTURES = [
+  { name: "GOLD", label: "Gold (₹/10 g)" },
+  { name: "SILVER", label: "Silver (₹/kg)" },
+  { name: "CRUDEOIL", label: "Crude oil (₹/bbl)" },
+  { name: "NATURALGAS", label: "Natural gas (₹/mmBtu)" },
+  { name: "COPPER", label: "Copper (₹/kg)" },
+];
+const MONTH = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-/** Daily candles for the last year (also refreshes the quote's previous close). */
-export function refreshDaily(symbols: string[]) {
-  return pool(symbols, 4, (s) => store(s, "1d", "1y"));
+/**
+ * Daily (08:30 IST) contract sync from Kite's instrument dumps: front-month
+ * futures for indices, big stocks and MCX, plus the Nifty option chain contracts.
+ * Symbols carry the month ("NIFTY DEC FUT") so a roll creates a new instrument
+ * and history never mixes two contracts.
+ */
+export async function syncKiteContracts() {
+  if (!(await kiteReady())) return { synced: 0, skipped: "Kite not configured" };
+  const [nfo, mcx] = await Promise.all([instrumentsDump("NFO"), instrumentsDump("MCX")]);
+  const upserts: { symbol: string; name: string; assetClass: string; exchange: string; lotSize: number; marginRate: number; kiteSymbol: string; kiteToken: number; expiry: Date; sector?: string }[] = [];
+
+  const add = (row: (typeof nfo)[number], name: string, assetClass: string, exchange: string, marginRate: number) => {
+    const exp = new Date(`${row.expiry}T15:30:00+05:30`);
+    upserts.push({
+      symbol: `${row.name} ${MONTH[Number(row.expiry.slice(5, 7)) - 1]} FUT`,
+      name,
+      assetClass,
+      exchange,
+      lotSize: row.lot_size,
+      marginRate,
+      kiteSymbol: `${row.exchange}:${row.tradingsymbol}`,
+      kiteToken: row.instrument_token,
+      expiry: exp,
+    });
+  };
+
+  const idx = frontMonth(nfo, INDEX_FUTURES.map((f) => f.name));
+  for (const f of INDEX_FUTURES) if (idx.get(f.name)) add(idx.get(f.name)!, f.label, "fno", "NSE", f.margin);
+  const stk = frontMonth(nfo, STOCK_FUTURES);
+  for (const n of STOCK_FUTURES) if (stk.get(n)) add(stk.get(n)!, `${n} futures`, "fno", "NSE", 0.2);
+  const com = frontMonth(mcx, MCX_FUTURES.map((f) => f.name));
+  for (const f of MCX_FUTURES) if (com.get(f.name)) add(com.get(f.name)!, f.label, "commodity", "MCX", 0.1);
+
+  for (const u of upserts) {
+    await db.instrument.upsert({
+      where: { symbol: u.symbol },
+      update: { lotSize: u.lotSize, kiteSymbol: u.kiteSymbol, kiteToken: u.kiteToken, expiry: u.expiry, marginRate: u.marginRate },
+      create: { ...u, dataSource: "kite" },
+    });
+  }
+  await storeNiftyOptionContracts(nfo);
+  log.info({ contracts: upserts.length }, "kite contracts synced");
+  return { synced: upserts.length };
 }
 
 export async function getCandles(symbol: string, interval: "5m" | "1d", limit = 300) {
@@ -138,7 +135,12 @@ export async function getCandles(symbol: string, interval: "5m" | "1d", limit = 
   return rows.reverse();
 }
 
-export async function usdInr(fallback: number) {
+export async function usdInr() {
   const q = await db.quote.findUnique({ where: { symbol: "USDINR" } });
-  return q?.ltp ?? fallback;
+  return q?.ltp ?? config.usdInrFallback;
+}
+
+/** A quote is stale if it is older than STALE_QUOTE_MINUTES (Yahoo is ~15 min delayed). */
+export function isStale(updatedAt: Date, now = new Date()) {
+  return now.getTime() - updatedAt.getTime() > config.staleQuoteMinutes * 60_000;
 }
