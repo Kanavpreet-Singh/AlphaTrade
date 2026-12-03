@@ -1,12 +1,13 @@
-// Browser-side calls to the AlphaTrade API (settings, kill switch).
-// Without NEXT_PUBLIC_BACKEND_URL these are no-ops so the UI still works on sample data.
+// Browser-side admin calls (settings, kill switch). They go to the Next.js
+// proxy at /api/admin/*, which adds the admin token on the server.
+// Without a backend (sample data) they are no-ops.
 
-const BASE = process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/$/, "");
-export const canSave = Boolean(BASE);
+export const LIVE_BACKEND = process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/$/, "");
+export const canSave = Boolean(LIVE_BACKEND);
 
 export async function send(path: string, method: "POST" | "PUT", body: unknown) {
-  if (!BASE) return;
-  const res = await fetch(`${BASE}${path}`, {
+  if (!canSave) return;
+  const res = await fetch(`/api/admin${path}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

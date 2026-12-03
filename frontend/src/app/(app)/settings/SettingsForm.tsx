@@ -50,9 +50,9 @@ export function SettingsForm({
         setSaving(true);
         setError(null);
         try {
-          await send("/api/settings", "PUT", risk);
-          await Promise.all(modelState.map((m) => send(`/api/models/${m.id}`, "PUT", { enabled: m.enabled, cycleMinutes: m.cycle })));
-          await send("/api/watchlist", "PUT", { symbols: [...watch] });
+          await send("/settings", "PUT", risk);
+          await Promise.all(modelState.map((m) => send(`/models/${m.id}`, "PUT", { enabled: m.enabled, cycleMinutes: m.cycle })));
+          await send("/watchlist", "PUT", { symbols: [...watch] });
           setSaved(true);
         } catch (err) {
           setError((err as Error).message);

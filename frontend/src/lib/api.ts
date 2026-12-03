@@ -65,9 +65,11 @@ export async function getCandles(symbol: string): Promise<Candle[]> {
   return BACKEND ? get(`/api/instruments/${encodeURIComponent(symbol)}/candles?interval=1d`) : market.dailyCandles(symbol);
 }
 
-/** Nifty option chain. Needs a broker data feed, so the live backend returns none yet. */
+/** Nifty option chain. Live data needs the backend's Kite Connect feed. */
 export async function getOptionChain(): Promise<{ spot: number; expiry: string; rows: OptionRow[] } | null> {
-  return BACKEND ? null : market.niftyOptionChain();
+  if (!BACKEND) return market.niftyOptionChain();
+  const res = await fetch(`${BACKEND}/api/option-chain`, { cache: "no-store" });
+  return res.ok ? res.json() : null; // 404 until a Kite Connect feed is configured
 }
 
 export async function getModels(): Promise<AgentModel[]> {

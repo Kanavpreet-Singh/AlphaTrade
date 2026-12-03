@@ -11,7 +11,7 @@ export function KillSwitch({ initialPaused = false }: { initialPaused?: boolean 
   const setPaused = async (next: boolean) => {
     setPausedState(next);
     try {
-      await send("/api/kill-switch", "POST", { paused: next });
+      await send("/kill-switch", "POST", { paused: next });
     } catch {
       setPausedState(!next); // revert if the backend refused
     }

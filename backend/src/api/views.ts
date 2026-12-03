@@ -35,6 +35,8 @@ export function instrumentView(r: Awaited<ReturnType<typeof db.instrument.findFi
     high: q.high,
     low: q.low,
     volume: q.volume,
+    oi: q.oi ?? undefined,
+    expiry: r.expiry ? r.expiry.toISOString().slice(0, 10) : undefined,
     updatedAt: sec(q.updatedAt),
   };
 }

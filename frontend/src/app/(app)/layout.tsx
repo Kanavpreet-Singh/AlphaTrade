@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Topbar } from "@/components/shell/Topbar";
+import { LiveUpdates } from "@/components/shell/LiveUpdates";
 import { getIndices, getRiskSettings, USING_SAMPLE_DATA } from "@/lib/api";
 
 // The shell renders immediately; the top bar's live data streams in.
@@ -23,6 +24,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </p>
         )}
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        <LiveUpdates />
       </div>
     </div>
   );
