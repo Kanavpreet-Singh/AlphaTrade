@@ -38,8 +38,14 @@ model Instrument {
   sector      String?
   lotSize     Int     @default(1)
   marginRate  Float   @default(1) // share of notional blocked as margin
-  yahooSymbol String
+  dataSource  String  @default("yahoo") // "yahoo" | "kite"
+  yahooSymbol String?
+  kiteSymbol  String? // e.g. "NFO:NIFTY26DECFUT", "MCX:GOLD27FEBFUT"
+  kiteToken   Int? // Kite instrument_token, used for historical candles
+  expiry      DateTime?
   onWatchlist Boolean @default(false)
+
+  @@index([assetClass])
 
   quote   Quote?
   candles Candle[]
@@ -53,6 +59,7 @@ model Quote {
   high      Float
   low       Float
   volume    Float
+  oi        Float? // open interest, derivatives only
   updatedAt DateTime
   instrument Instrument @relation(fields: [symbol], references: [symbol], onDelete: Cascade)
 }
@@ -91,6 +98,8 @@ model Position {
   model       AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
 
   @@index([modelId, status])
+  @@index([status, symbol])
+  // Plus a partial unique index (see migration): one open position per model and symbol.
 }
 
 model Invocation {
@@ -141,7 +150,8 @@ model Decision {
   invocation   Invocation @relation(fields: [invocationId], references: [id], onDelete: Cascade)
 
   @@index([modelId, at])
-  @@index([symbol])
+  @@index([at])
+  @@index([symbol, at])
 }
 
 model PortfolioSnapshot {
@@ -153,6 +163,13 @@ model PortfolioSnapshot {
   model   AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
 
   @@index([modelId, at])
+  @@index([at])
+}
+
+/// Exchange trading holidays (NSE). No cycles or orders run on these dates.
+model MarketHoliday {
+  date        DateTime @id @db.Date
+  description String
 }
 
 /// Singleton row (id = 1) holding risk limits and the kill switch.

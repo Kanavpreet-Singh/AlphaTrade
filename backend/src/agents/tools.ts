@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "../db";
-import { closePosition, openPosition } from "../trading/broker";
+import { BrokerRejection, closeBySymbol, openPosition } from "../trading/broker";
 import { checkClose, checkOpen } from "../trading/risk";
 
 // The three actions a model can take. Definitions are provider-neutral JSON
@@ -98,7 +98,14 @@ export async function executeTool(modelId: string, name: string, rawInput: unkno
     const d = { action: "open" as const, symbol: a.symbol, side: a.side, qty: a.quantity, reasoning: a.reasoning };
     const risk = await checkOpen({ modelId, ...a });
     if (!risk.ok) return reject(risk.reason, d);
-    const pos = await openPosition({ modelId, ...a, price: risk.price!, margin: risk.margin! });
+    let pos;
+    try {
+      pos = await openPosition({ modelId, ...a, price: risk.price, margin: risk.margin });
+    } catch (e) {
+      // Lost a race (e.g. cash spent by a concurrent order): report it like any risk rejection.
+      if (e instanceof BrokerRejection) return reject(e.message, d);
+      throw e;
+    }
     return {
       name,
       args: a,
@@ -115,7 +122,8 @@ export async function executeTool(modelId: string, name: string, rawInput: unkno
     const d = { action: "close" as const, symbol, reasoning: p.data.reasoning };
     const risk = await checkClose(modelId, symbol);
     if (!risk.ok) return reject(risk.reason, d);
-    const c = await closePosition(modelId, symbol, "Closed by model");
+    const c = await closeBySymbol(modelId, symbol, "Closed by model");
+    if (!c) return reject(`${symbol} was already closed (stop-loss or target hit).`, d);
     return {
       name,
       args: { symbol, reasoning: p.data.reasoning },

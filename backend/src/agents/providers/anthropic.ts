@@ -6,7 +6,8 @@ import type { AgentTurnResult, ToolExecutor } from "./types";
 // Claude via the official Anthropic SDK. Manual tool loop so every model in the
 // arena runs the same harness (same prompt, same tools, same risk checks).
 
-const client = config.anthropicKey ? new Anthropic({ apiKey: config.anthropicKey }) : null;
+// Bounded so a cycle always finishes inside its lock TTL (runner.ts): 4 turns x 2 attempts x 60 s.
+const client = config.anthropicKey ? new Anthropic({ apiKey: config.anthropicKey, timeout: 60_000, maxRetries: 1 }) : null;
 
 // Claude Opus 5.5 pricing, USD per million tokens.
 const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };

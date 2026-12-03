@@ -41,7 +41,7 @@ export async function runOpenRouter(modelId: string, system: string, user: strin
         "X-Title": "AlphaTrade",
       },
       body: JSON.stringify({ model: modelId, messages, tools, tool_choice: "auto", usage: { include: true } }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const body = (await res.json()) as {
