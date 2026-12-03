@@ -11,7 +11,11 @@ export function EquityChart({ points, color, startingCapital }: { points: Equity
   const lo = Math.min(startingCapital, ...vals);
   const hi = Math.max(startingCapital, ...vals);
   const pad = (hi - lo) * 0.1;
-  const ticks = data.filter((_, i) => i % 40 === 0).map((d) => d.i);
+  const tickStep = Math.max(1, Math.ceil(data.length / 6));
+  const ticks = data.filter((_, i) => i % tickStep === 0).map((d) => d.i);
+  if (data.length < 2) {
+    return <p className="flex h-64 items-center justify-center text-sm text-slate">The chart appears after the first few snapshots during market hours.</p>;
+  }
   const gid = `eq-${color.slice(1)}`;
   return (
     <div className="h-64">

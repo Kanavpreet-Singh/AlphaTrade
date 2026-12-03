@@ -3,10 +3,19 @@
 import { useState } from "react";
 import { OctagonPause, Play } from "lucide-react";
 
-// UI only for now. Will call POST /api/risk/kill-switch once the backend exists.
-export function KillSwitch() {
-  const [paused, setPaused] = useState(false);
+import { send } from "@/lib/client-api";
+
+export function KillSwitch({ initialPaused = false }: { initialPaused?: boolean }) {
+  const [paused, setPausedState] = useState(initialPaused);
   const [confirming, setConfirming] = useState(false);
+  const setPaused = async (next: boolean) => {
+    setPausedState(next);
+    try {
+      await send("/api/kill-switch", "POST", { paused: next });
+    } catch {
+      setPausedState(!next); // revert if the backend refused
+    }
+  };
 
   if (confirming) {
     return (

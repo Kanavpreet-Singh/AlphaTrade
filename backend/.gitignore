@@ -1,0 +1,9 @@
+node_modules
+.env
+/generated/prisma
+dist
+# AI-assistant reference files added by `prisma init`
+.agents
+.claude
+.windsurf
+skills-lock.json

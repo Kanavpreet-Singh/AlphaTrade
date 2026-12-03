@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: alphatrade-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alphatrade
+      POSTGRES_PASSWORD: alphatrade
+      POSTGRES_DB: alphatrade
+    ports:
+      - "5434:5432" # 5432/5433 are often taken by a local Postgres install
+    volumes:
+      - alphatrade-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphatrade"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  alphatrade-db:

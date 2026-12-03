@@ -35,7 +35,9 @@ export default async function MarketsPage({ searchParams }: PageProps<"/markets"
   const sparks = Object.fromEntries(
     await Promise.all(instruments.map(async (i) => [i.symbol, (await getCandles(i.symbol)).slice(-30).map((c) => c.close)] as const)),
   );
-  const chain = type === "fno" && view === "chain" ? await getOptionChain() : null;
+  const wantsChain = type === "fno" && view === "chain";
+  const chain = wantsChain ? await getOptionChain() : null;
+  const needsBrokerFeed = (wantsChain && !chain) || ((type === "fno" || type === "commodity") && all.length === 0);
   const derivative = type !== "equity" && type !== "etf";
 
   return (
@@ -87,7 +89,16 @@ export default async function MarketsPage({ searchParams }: PageProps<"/markets"
         )}
       </div>
 
-      {chain ? (
+      {needsBrokerFeed ? (
+        <Panel>
+          <div className="mx-auto max-w-lg py-10 text-center">
+            <p className="text-lg font-semibold">{type === "commodity" ? "MCX prices need a broker data feed" : "F&O prices need a broker data feed"}</p>
+            <p className="mt-2 text-sm text-slate">
+              The current source covers NSE stocks, ETFs, indices and rupee FX. Futures, options and MCX contracts will appear here once a broker feed such as Kite Connect is connected.
+            </p>
+          </div>
+        </Panel>
+      ) : chain ? (
         <Panel
           title={`Nifty 50 options, expiry ${fmtDate(Date.parse(chain.expiry) / 1000)}`}
           action={<span className="num text-sm text-slate">Spot {price(chain.spot)}</span>}

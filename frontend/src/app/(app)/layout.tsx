@@ -1,14 +1,22 @@
+import { Suspense } from "react";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Topbar } from "@/components/shell/Topbar";
-import { getIndices, USING_SAMPLE_DATA } from "@/lib/api";
+import { getIndices, getRiskSettings, USING_SAMPLE_DATA } from "@/lib/api";
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const indices = await getIndices();
+// The shell renders immediately; the top bar's live data streams in.
+async function LiveTopbar() {
+  const [indices, risk] = await Promise.all([getIndices(), getRiskSettings()]);
+  return <Topbar indices={indices} paused={risk.tradingPaused} />;
+}
+
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-bg flex min-h-screen flex-col lg:flex-row">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar indices={indices} />
+        <Suspense fallback={<div className="h-[49px] border-b border-hairline bg-surface/70" />}>
+          <LiveTopbar />
+        </Suspense>
         {USING_SAMPLE_DATA && (
           <p className="border-b border-hairline bg-marigold-soft px-6 py-2 text-sm text-ink">
             Showing sample data. Prices and trades will go live once the backend is connected.

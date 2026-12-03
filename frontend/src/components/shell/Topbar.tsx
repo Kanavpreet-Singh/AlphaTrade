@@ -3,7 +3,7 @@ import { changePct, pct, price } from "@/lib/format";
 import { MarketStatus } from "./MarketStatus";
 import { KillSwitch } from "./KillSwitch";
 
-export function Topbar({ indices }: { indices: IndexQuote[] }) {
+export function Topbar({ indices, paused }: { indices: IndexQuote[]; paused?: boolean }) {
   return (
     <header className="flex items-center gap-4 border-b border-hairline bg-surface/70 px-4 backdrop-blur-md sm:px-6">
       <div className="relative min-w-0 flex-1 overflow-hidden py-3" aria-label="Index prices">
@@ -21,7 +21,7 @@ export function Topbar({ indices }: { indices: IndexQuote[] }) {
         </div>
       </div>
       <MarketStatus />
-      <KillSwitch />
+      <KillSwitch initialPaused={paused} />
     </header>
   );
 }

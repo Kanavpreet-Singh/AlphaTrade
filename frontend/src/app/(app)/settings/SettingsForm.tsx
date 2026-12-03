@@ -2,29 +2,63 @@
 
 import { useState } from "react";
 import clsx from "clsx";
-import { Check } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import type { AgentModel, AssetClass } from "@/lib/types";
 import { Panel } from "@/components/ui";
+import type { RiskSettings } from "@/lib/api";
+import { canSave, send } from "@/lib/client-api";
 
-const DEFAULT_WATCH = ["RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN", "BHARTIARTL", "LT", "AXISBANK", "BAJFINANCE", "TATASTEEL", "SUNPHARMA", "NIFTY DEC FUT", "BANKNIFTY DEC FUT", "CRUDEOIL", "GOLD", "USDINR"];
+const SAMPLE_WATCH = ["RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN", "BHARTIARTL", "LT", "AXISBANK", "BAJFINANCE", "TATASTEEL", "SUNPHARMA", "NIFTY DEC FUT", "BANKNIFTY DEC FUT", "CRUDEOIL", "GOLD", "USDINR"];
 const CLASS_LABEL: Record<AssetClass, string> = { equity: "Stocks", fno: "F&O", commodity: "Commodities", etf: "ETFs", currency: "Currency" };
 
-export function SettingsForm({ models, instruments }: { models: AgentModel[]; instruments: { symbol: string; assetClass: AssetClass }[] }) {
-  const [risk, setRisk] = useState({ maxPositionPct: 20, maxOpen: 6, dailyLossPct: 2, maxLeverage: 2, requireStop: true });
+export function SettingsForm({
+  models,
+  instruments,
+  risk: initialRisk,
+}: {
+  models: (AgentModel & { available?: boolean })[];
+  instruments: { symbol: string; assetClass: AssetClass; onWatchlist?: boolean }[];
+  risk: RiskSettings;
+}) {
+  const [risk, setRisk] = useState({
+    maxPositionPct: initialRisk.maxPositionPct,
+    maxOpen: initialRisk.maxOpen,
+    dailyLossPct: initialRisk.dailyLossPct,
+    maxLeverage: initialRisk.maxLeverage,
+    requireStop: initialRisk.requireStop,
+  });
   const [modelState, setModelState] = useState(models.map((m) => ({ id: m.id, enabled: m.enabled, cycle: m.cycleMinutes })));
-  const [watch, setWatch] = useState<Set<string>>(new Set(DEFAULT_WATCH));
+  const live = instruments.some((i) => i.onWatchlist !== undefined);
+  const [watch, setWatch] = useState<Set<string>>(
+    new Set(live ? instruments.filter((i) => i.onWatchlist).map((i) => i.symbol) : SAMPLE_WATCH),
+  );
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const touch = () => setSaved(false);
+  const touch = () => {
+    setSaved(false);
+    setError(null);
+  };
   const field = "w-24 rounded-md border border-hairline bg-surface px-2 py-1.5 text-right num";
 
   return (
     <form
       className="space-y-6"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        // Will POST to /api/settings once the backend exists.
-        setSaved(true);
+        setSaving(true);
+        setError(null);
+        try {
+          await send("/api/settings", "PUT", risk);
+          await Promise.all(modelState.map((m) => send(`/api/models/${m.id}`, "PUT", { enabled: m.enabled, cycleMinutes: m.cycle })));
+          await send("/api/watchlist", "PUT", { symbols: [...watch] });
+          setSaved(true);
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <Panel title="Trading mode">
@@ -86,6 +120,7 @@ export function SettingsForm({ models, instruments }: { models: AgentModel[]; in
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: m.color }} aria-hidden />
                   <span className="font-medium">{m.name}</span>
                   <code className="text-xs text-slate">{m.modelId}</code>
+                  {m.available === false && <span className="rounded bg-loss-soft px-1.5 py-0.5 text-xs text-loss">No API key</span>}
                 </label>
                 <label className="flex items-center gap-2 text-sm text-slate">
                   Decide every
@@ -147,13 +182,18 @@ export function SettingsForm({ models, instruments }: { models: AgentModel[]; in
       </Panel>
 
       <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-4 border-t border-hairline bg-porcelain/95 px-4 py-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-        {saved && (
-          <span role="status" className="flex items-center gap-1.5 text-sm text-gain">
-            <Check size={15} aria-hidden /> Settings saved
+        {error && (
+          <span role="alert" className="flex items-center gap-1.5 text-sm text-loss">
+            <TriangleAlert size={15} aria-hidden /> Settings not saved: {error}
           </span>
         )}
-        <button type="submit" className="rounded-lg bg-peacock px-5 py-2.5 font-semibold text-[#141005] hover:brightness-110">
-          Save settings
+        {saved && (
+          <span role="status" className="flex items-center gap-1.5 text-sm text-gain">
+            <Check size={15} aria-hidden /> {canSave ? "Settings saved" : "Saved for this session only (sample data)"}
+          </span>
+        )}
+        <button type="submit" disabled={saving} className="rounded-lg bg-peacock px-5 py-2.5 font-semibold text-[#141005] hover:brightness-110 disabled:opacity-60">
+          {saving ? "Saving…" : "Save settings"}
         </button>
       </div>
     </form>

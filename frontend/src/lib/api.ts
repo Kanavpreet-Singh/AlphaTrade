@@ -1,48 +1,102 @@
 // Data access for the UI. Every page reads through these functions.
-// Today they return seeded sample data; once the backend exists, replace each
-// body with a fetch to the API and keep the signatures.
+// With BACKEND_URL set (see .env.example) they call the AlphaTrade API;
+// without it they return seeded sample data so the UI still runs on its own.
 
-import type { AssetClass, TradeDecision } from "./types";
+import type {
+  AgentModel,
+  AssetClass,
+  Candle,
+  EquityPoint,
+  IndexQuote,
+  Instrument,
+  Invocation,
+  ModelStats,
+  OptionRow,
+  Position,
+  TradeDecision,
+} from "./types";
 import * as market from "./mock/market";
 import * as agents from "./mock/agents";
 
-export const USING_SAMPLE_DATA = true;
+const BACKEND = process.env.BACKEND_URL?.replace(/\/$/, "");
+export const USING_SAMPLE_DATA = !BACKEND;
 
-export async function getIndices() {
-  return market.listIndices();
+export type RiskSettings = {
+  maxPositionPct: number;
+  maxOpen: number;
+  dailyLossPct: number;
+  maxLeverage: number;
+  requireStop: boolean;
+  tradingPaused: boolean;
+};
+export type LeaderRow = { model: AgentModel; stats: ModelStats };
+export type EquityCurves = {
+  models: { model: AgentModel; points: EquityPoint[] }[];
+  benchmark: { name: string; points: EquityPoint[] };
+  startingCapital: number;
+};
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${BACKEND}${path}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Backend ${res.status} on ${path}`);
+  return res.json() as Promise<T>;
 }
 
-export async function getInstruments(assetClass?: AssetClass) {
-  return market.listInstruments(assetClass);
+const qs = (o: Record<string, string | undefined>) => {
+  const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v) as [string, string][]).toString();
+  return p ? `?${p}` : "";
+};
+
+export async function getIndices(): Promise<IndexQuote[]> {
+  return BACKEND ? get("/api/indices") : market.listIndices();
 }
 
-export async function getInstrument(symbol: string) {
-  return market.getInstrument(symbol);
+export async function getInstruments(assetClass?: AssetClass): Promise<(Instrument & { onWatchlist?: boolean })[]> {
+  return BACKEND ? get(`/api/instruments${qs({ assetClass })}`) : market.listInstruments(assetClass);
 }
 
-export async function getCandles(symbol: string) {
-  return market.dailyCandles(symbol);
+export async function getInstrument(symbol: string): Promise<Instrument | undefined> {
+  if (!BACKEND) return market.getInstrument(symbol);
+  const res = await fetch(`${BACKEND}/api/instruments/${encodeURIComponent(symbol)}`, { cache: "no-store" });
+  return res.ok ? res.json() : undefined;
 }
 
-export async function getOptionChain() {
-  return market.niftyOptionChain();
+export async function getCandles(symbol: string): Promise<Candle[]> {
+  return BACKEND ? get(`/api/instruments/${encodeURIComponent(symbol)}/candles?interval=1d`) : market.dailyCandles(symbol);
 }
 
-export async function getModels() {
-  return agents.MODELS;
+/** Nifty option chain. Needs a broker data feed, so the live backend returns none yet. */
+export async function getOptionChain(): Promise<{ spot: number; expiry: string; rows: OptionRow[] } | null> {
+  return BACKEND ? null : market.niftyOptionChain();
+}
+
+export async function getModels(): Promise<AgentModel[]> {
+  return BACKEND ? get("/api/models") : agents.MODELS;
 }
 
 export async function getModel(id: string) {
-  return agents.MODELS.find((m) => m.id === id);
+  return (await getModels()).find((m) => m.id === id);
 }
 
-export async function getLeaderboard() {
-  return agents.MODELS.map((m) => ({ model: m, stats: agents.statsFor(m.id) })).sort(
-    (a, b) => b.stats.returnPct - a.stats.returnPct,
-  );
+export async function getLeaderboard(): Promise<LeaderRow[]> {
+  if (BACKEND) return get("/api/leaderboard");
+  return sampleLeaderboard();
 }
 
-export async function getEquityCurves() {
+export function sampleLeaderboard(): LeaderRow[] {
+  return agents.MODELS.map((m) => ({ model: m, stats: agents.statsFor(m.id) })).sort((a, b) => b.stats.returnPct - a.stats.returnPct);
+}
+
+export function sampleCandles(symbol: string) {
+  return market.dailyCandles(symbol);
+}
+
+export async function getEquityCurves(): Promise<EquityCurves> {
+  if (BACKEND) return get("/api/equity-curves");
+  return sampleEquityCurves();
+}
+
+export function sampleEquityCurves(): EquityCurves {
   return {
     models: agents.MODELS.map((m) => ({ model: m, points: agents.equityCurve(m.id) })),
     benchmark: { name: "Nifty 50", points: agents.equityCurve("nifty") },
@@ -50,17 +104,22 @@ export async function getEquityCurves() {
   };
 }
 
-export async function getPositions(modelId?: string) {
+export async function getPositions(modelId?: string): Promise<Position[]> {
+  if (BACKEND) return get(`/api/positions${qs({ modelId })}`);
   const ids = modelId ? [modelId] : agents.MODELS.map((m) => m.id);
   return ids.flatMap((id) => agents.positionsFor(id));
 }
 
-export async function getDecisions(filter: {
-  modelId?: string;
-  action?: TradeDecision["action"];
-  risk?: TradeDecision["risk"];
-  symbol?: string;
-} = {}) {
+export async function getDecisions(
+  filter: { modelId?: string; action?: TradeDecision["action"]; risk?: TradeDecision["risk"]; symbol?: string } = {},
+): Promise<TradeDecision[]> {
+  if (BACKEND) return get(`/api/decisions${qs(filter)}`);
+  return sampleDecisions(filter);
+}
+
+export function sampleDecisions(
+  filter: { modelId?: string; action?: TradeDecision["action"]; risk?: TradeDecision["risk"]; symbol?: string } = {},
+) {
   const ids = filter.modelId ? [filter.modelId] : agents.MODELS.map((m) => m.id);
   return ids
     .flatMap((id) => agents.decisionsFor(id))
@@ -73,12 +132,26 @@ export async function getDecisions(filter: {
     .sort((a, b) => b.at - a.at);
 }
 
-export async function getInvocations(modelId?: string) {
+export async function getInvocations(modelId?: string): Promise<Invocation[]> {
+  if (BACKEND) return get(`/api/invocations${qs({ modelId })}`);
   const ids = modelId ? [modelId] : agents.MODELS.map((m) => m.id);
   return ids.flatMap((id) => agents.invocationsFor(id)).sort((a, b) => b.at - a.at);
 }
 
-export async function getInvocation(id: string) {
+export async function getInvocation(id: string): Promise<Invocation | undefined> {
+  if (BACKEND) {
+    const res = await fetch(`${BACKEND}/api/invocations/${encodeURIComponent(id)}`, { cache: "no-store" });
+    return res.ok ? res.json() : undefined;
+  }
+  return sampleInvocation(id);
+}
+
+export function sampleInvocation(id: string) {
   const modelId = id.split("-inv-")[0];
   return agents.invocationsFor(modelId).find((i) => i.id === id);
+}
+
+export async function getRiskSettings(): Promise<RiskSettings> {
+  if (BACKEND) return get("/api/settings");
+  return { maxPositionPct: 20, maxOpen: 6, dailyLossPct: 2, maxLeverage: 2, requireStop: true, tradingPaused: false };
 }

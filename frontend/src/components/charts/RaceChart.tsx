@@ -13,12 +13,13 @@ const MARGIN = { top: 14, right: 8, bottom: 0, left: 0 };
 const X_AXIS_H = 28;
 const LABEL_COL = 168;
 
+// Calendar-day windows, so ranges work for any snapshot frequency.
 const RANGES = [
-  { key: "1w", label: "1W", days: 5 },
-  { key: "2w", label: "2W", days: 10 },
+  { key: "1w", label: "1W", days: 7 },
+  { key: "2w", label: "2W", days: 14 },
   { key: "all", label: "Since start", days: Infinity },
 ] as const;
-const POINTS_PER_DAY = 8;
+const istDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(t * 1000);
 
 function useReducedMotion() {
   return useSyncExternalStore(
@@ -61,8 +62,10 @@ export function RaceChart({
 
   const days = RANGES.find((r) => r.key === range)!.days;
   const rows = useMemo(() => {
-    const n = series[0].points.length;
-    const from = Number.isFinite(days) ? Math.max(0, n - days * POINTS_PER_DAY) : 0;
+    const pts = series[0].points;
+    const n = pts.length;
+    const cutoff = n && Number.isFinite(days) ? pts[n - 1].t - days * 86_400 : -Infinity;
+    const from = Math.max(0, pts.findIndex((p) => p.t >= cutoff));
     const out: Record<string, number>[] = [];
     for (let i = from; i < n; i++) {
       const row: Record<string, number> = { i, t: series[0].points[i].t };
@@ -88,6 +91,7 @@ export function RaceChart({
     const plotTop = MARGIN.top;
     const plotH = HEIGHT - MARGIN.top - MARGIN.bottom - X_AXIS_H;
     const last = rows[rows.length - 1];
+    if (!last) return [];
     const items = visible
       .map((s) => ({ s, v: last[s.id], y: plotTop + ((yMax - last[s.id]) / (yMax - yMin)) * plotH }))
       .sort((a, b) => a.y - b.y);
@@ -99,19 +103,28 @@ export function RaceChart({
   }, [rows, visible, yMin, yMax]);
 
   const dayTicks = useMemo(() => {
-    const ticks: number[] = [];
-    const step = rows.length > 100 ? 5 : rows.length > 50 ? 2 : 1;
-    let d = 0;
-    rows.forEach((r, idx) => {
-      if (idx % POINTS_PER_DAY === 0) {
-        if (d % step === 0) ticks.push(r.i);
-        d++;
-      }
-    });
-    return ticks;
+    // First point of each IST trading day, thinned to about eight labels.
+    const firsts: number[] = [];
+    let prev = "";
+    for (const r of rows) {
+      const d = istDay(r.t);
+      if (d !== prev) firsts.push(r.i);
+      prev = d;
+    }
+    const step = Math.max(1, Math.ceil(firsts.length / 8));
+    return firsts.filter((_, k) => k % step === 0);
   }, [rows]);
 
   const tByI = useMemo(() => new Map(rows.map((r) => [r.i, r.t])), [rows]);
+
+  if (series[0].points.length < 2) {
+    return (
+      <div className="flex h-64 flex-col items-center justify-center text-center">
+        <p className="font-semibold">The race starts with the first trading session</p>
+        <p className="mt-1 max-w-md text-sm text-slate">Account values are recorded every five minutes while NSE is open. The chart appears once there are at least two snapshots.</p>
+      </div>
+    );
+  }
 
   return (
     <div>

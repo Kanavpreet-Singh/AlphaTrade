@@ -3,14 +3,39 @@ import { PlayerSelect, type PlayerCard } from "@/components/experience/PlayerSel
 import { TradeAnatomy, type AnatomyData } from "@/components/experience/TradeAnatomy";
 import { MarketMarquee } from "@/components/experience/MarketMarquee";
 import { Finale, type FeedItem } from "@/components/experience/Finale";
-import { getCandles, getDecisions, getEquityCurves, getInstruments, getInvocation, getLeaderboard } from "@/lib/api";
+import {
+  USING_SAMPLE_DATA,
+  getCandles,
+  getDecisions,
+  getEquityCurves,
+  getInstruments,
+  getInvocation,
+  getLeaderboard,
+  sampleCandles,
+  sampleDecisions,
+  sampleEquityCurves,
+  sampleInvocation,
+  sampleLeaderboard,
+} from "@/lib/api";
 import { ema, last, macd, rsi } from "@/lib/indicators";
 import { compactInr, fmtDate, fmtDateTime, fmtTime, inr } from "@/lib/format";
 
-const SKYLINE = ["NIFTY DEC FUT", "BANKNIFTY DEC FUT", "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN"];
+const SAMPLE_SKYLINE = ["NIFTY DEC FUT", "BANKNIFTY DEC FUT", "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN"];
+const LIVE_SKYLINE = ["NIFTY 50", "BANKNIFTY", "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN"];
 
 export default async function Home() {
-  const [curves, board, decisions] = await Promise.all([getEquityCurves(), getLeaderboard(), getDecisions()]);
+  const [liveCurves, liveBoard, liveDecisions] = await Promise.all([getEquityCurves(), getLeaderboard(), getDecisions()]);
+  // The cinematic race needs a few days of history. Until the live season has
+  // it, the homepage plays the sample season and says so.
+  const live =
+    !USING_SAMPLE_DATA &&
+    liveCurves.models[0]?.points.length >= 40 &&
+    liveDecisions.some((d) => d.action === "open" && d.risk === "approved");
+  const curves = live ? liveCurves : sampleEquityCurves();
+  const board = live ? liveBoard : sampleLeaderboard();
+  const decisions = live ? liveDecisions : sampleDecisions();
+  const candlesFor = (s: string) => (live ? getCandles(s) : Promise.resolve(sampleCandles(s)));
+  const invocationFor = (id: string) => (live ? getInvocation(id) : Promise.resolve(sampleInvocation(id)));
   const cap = curves.startingCapital;
   const toRet = (e: number) => (e / cap - 1) * 100;
 
@@ -22,7 +47,7 @@ export default async function Home() {
     returns: points.map((p) => +toRet(p.equity).toFixed(3)),
   }));
   const skyline = await Promise.all(
-    SKYLINE.map(async (s) => ({ ohlc: (await getCandles(s)).map((c) => [c.open, c.high, c.low, c.close] as [number, number, number, number]) })),
+    (live ? LIVE_SKYLINE : SAMPLE_SKYLINE).map(async (s) => ({ ohlc: (await candlesFor(s)).map((c) => [c.open, c.high, c.low, c.close] as [number, number, number, number]) })),
   );
   const dates = curves.models[0].points.map((p) => fmtDate(p.t));
   const niftyReturn = toRet(curves.benchmark.points.at(-1)!.equity);
@@ -51,10 +76,11 @@ export default async function Home() {
   const pick =
     decisions.find((d) => d.modelId === "claude" && d.action === "open" && d.risk === "approved" && !d.symbol!.includes(" ")) ??
     decisions.find((d) => d.action === "open" && d.risk === "approved")!;
-  const inv = (await getInvocation(pick.invocationId))!;
+  const inv = (await invocationFor(pick.invocationId))!;
   const pickModel = board.find((b) => b.model.id === pick.modelId)!.model;
-  const candles = (await getCandles(pick.symbol!)).slice(-48);
-  const closes = (await getCandles(pick.symbol!)).map((c) => c.close);
+  const allCandles = await candlesFor(pick.symbol!);
+  const candles = allCandles.slice(-48);
+  const closes = allCandles.map((c) => c.close);
   const args = inv.toolCalls[0].args as { stopLoss: number; takeProfit: number };
   const anatomy: AnatomyData = {
     modelName: pickModel.name,
@@ -108,7 +134,13 @@ export default async function Home() {
         <footer className="border-t border-white/10 px-5 py-8 text-sm text-[#8c96c4] sm:px-8 lg:px-14">
           <div className="mx-auto flex max-w-[1500px] flex-wrap justify-between gap-4">
             <span>AlphaTrade. Paper trading only, not investment advice.</span>
-            <span>Showing sample data until the backend is connected.</span>
+            <span>
+              {live
+                ? "Live paper-trading season. Prices from Yahoo Finance, about 15 minutes delayed."
+                : USING_SAMPLE_DATA
+                  ? "Showing sample data until the backend is connected."
+                  : "The race above replays a sample season until the live one has a few days of trades. Market prices are live."}
+            </span>
           </div>
         </footer>
       </div>
