@@ -1,0 +1,85 @@
+# Full stack: docker compose -f docker-compose.prod.yml up -d --build
+# Scale horizontally:  --scale api=3 --scale worker=2  (put a load balancer in front of api)
+# Secrets come from .env next to this file (see .env.example).
+
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+  env_file: ./backend/.env.production
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgresql://alphatrade:${POSTGRES_PASSWORD:-alphatrade}@db:5432/alphatrade?schema=public
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alphatrade
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alphatrade}
+      POSTGRES_DB: alphatrade
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphatrade"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # One-off: applies pending migrations before api/worker start.
+  migrate:
+    build: ./backend
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://alphatrade:${POSTGRES_PASSWORD:-alphatrade}@db:5432/alphatrade?schema=public
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    environment:
+      NODE_ENV: production
+      ROLE: api
+      DATABASE_URL: postgresql://alphatrade:${POSTGRES_PASSWORD:-alphatrade}@db:5432/alphatrade?schema=public
+      REDIS_URL: redis://redis:6379
+    ports: ["4000:4000"]
+
+  worker:
+    <<: *backend
+    environment:
+      NODE_ENV: production
+      ROLE: worker
+      DATABASE_URL: postgresql://alphatrade:${POSTGRES_PASSWORD:-alphatrade}@db:5432/alphatrade?schema=public
+      REDIS_URL: redis://redis:6379
+    # Workers finish in-flight jobs on SIGTERM; give them time.
+    stop_grace_period: 40s
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://api:4000
+        NEXT_PUBLIC_BACKEND_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:4000
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  redisdata:
