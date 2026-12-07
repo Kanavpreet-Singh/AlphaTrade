@@ -116,6 +116,7 @@ backend/
   src/jobs/               queue topology, schedules, handlers, workers
   src/agents/             prompt, tools, cycle runner
   src/backtest/           event-driven backtester, strategies, simulated account, service
+  src/options/            Black-Scholes, Greeks, implied vol, multi-leg strategy analysis (shared with frontend)
   src/analytics/          performance analytics (Sharpe, Sortino, drawdown, VaR, alpha/beta)
   src/trading/execution/  slippage and transaction-cost models, execution simulator
   src/agents/providers/   AgentProvider interface, shared tool loop, Claude / OpenRouter / rule-based, registry
@@ -283,6 +284,19 @@ flowchart LR
 **Why:** it answers "is this model actually better than a simple rule?" with the same accounting the leaderboard uses, and any strategy can be tested before it competes.
 **Cost:** fills use bar data, not ticks, so intrabar ordering is assumed; daily bars cover about a year and 5-minute bars about ten days (the retention window).
 
+### 4d. Options pricing and strategy builder
+
+**Chosen:** one dependency-free module, [`options/analytics.ts`](backend/src/options/analytics.ts), shared verbatim with the frontend (CI fails if the copies differ):
+- **Pricing:** Black-Scholes-Merton with dividend yield; the normal CDF uses the Hart/West double-precision algorithm (error under 1e-14).
+- **Greeks:** delta, gamma, theta per calendar day, vega and rho per percentage point, all verified against finite differences in the tests.
+- **Implied volatility:** Newton-Raphson from a Brenner-Subrahmanyam seed, falling back to bisection when vega is too small; prices outside no-arbitrage bounds return null. The Kite option chain computes its IV column with it.
+- **Multi-leg analysis** (`OptionStrategyAnalyzer`): payoff at expiry and mark-to-model P&L at T+N, net credit/debit, max profit and loss (exact: the expiry payoff is piecewise linear, so extremes sit at strikes or at the ends, and the far-right slope tells whether a side is unbounded), breakevens, aggregate Greeks, and probability of profit by integrating the lognormal density over the price buckets where the payoff is positive.
+- **Presets:** long call/put, bull call and bear put spreads, long straddle, short strangle, iron condor, call butterfly, priced around the at-the-money strike.
+
+The **Options** page is an interactive builder: pick a preset or edit legs (side, type, strike, quantity, premium), change spot, volatility and days to expiry, and drag a slider to see the T+N curve decay towards the expiry payoff. Everything recalculates in the browser; the same functions are exposed at `POST /api/options/analyze`.
+**Why:** options analytics is where pricing theory, numerical methods and UI meet; sharing one tested module keeps the API, the option chain and the builder consistent.
+**Cost:** Black-Scholes assumes constant volatility (no smile) and European exercise, which matches NSE index options but not every instrument.
+
 ### 5. Market data behind a provider interface
 
 **Chosen:** `MarketDataProvider` with two implementations, picked per instrument (`Instrument.dataSource`):
@@ -396,8 +410,8 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 
 ### 17. Testing and CI
 
-- **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
-- **CI:** GitHub Actions runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
+- **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), options pricing (textbook values, put-call parity, Greeks against finite differences, IV round trips, strategy extremes and breakevens), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
+- **CI:** GitHub Actions checks that the shared maths files are identical in both apps, and runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
 
 ## Scaling
 
@@ -464,6 +478,9 @@ Public (read-only, cached):
 | `GET /api/invocations?modelId=&limit=&before=` | Model calls, with tool calls |
 | `GET /api/invocations/:id` | One model call |
 | `GET /api/settings` | Risk limits and kill-switch state |
+| `POST /api/options/analyze` | Analyse a multi-leg options position: `{legs, spot, r?, daysForward?}` → payoff curves, Greeks, max profit/loss, breakevens, probability of profit |
+| `GET /api/options/presets`, `GET /api/options/presets/:id?spot=` | Strategy presets, and one priced around a spot |
+| `POST /api/options/implied-vol` | Implied volatility and Greeks from an option price |
 | `GET /api/strategies` | Backtestable strategies with descriptions and default parameters |
 | `GET /api/backtests`, `GET /api/backtests/:id` | Backtest runs; one run with its report, curves and trades |
 | `GET /api/events` | Server-Sent Events stream |

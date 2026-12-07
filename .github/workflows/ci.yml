@@ -28,6 +28,14 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  shared-code:
+    # Indicator and options maths are shared verbatim between backend and frontend.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: diff backend/src/indicators.ts frontend/src/lib/indicators.ts
+      - run: diff backend/src/options/analytics.ts frontend/src/lib/options.ts
+
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }

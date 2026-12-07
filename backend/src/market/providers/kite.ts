@@ -1,4 +1,5 @@
 import { config } from "../../config";
+import { impliedVol, type OptionType } from "../../options/analytics";
 import { redis } from "../../lib/redis";
 import { mapPool } from "../../lib/pool";
 import type { FetchedCandle, FetchedQuote, IntradayResult, MarketDataProvider, ProviderInstrument } from "./types";
@@ -195,31 +196,6 @@ export async function storeClosingOi() {
   await redis().set(PREV_OI_KEY, JSON.stringify(oi), "EX", 4 * 86_400);
 }
 
-// Black–Scholes helpers for implied volatility.
-function cnd(x: number) {
-  const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
-  const sign = x < 0 ? -1 : 1;
-  const ax = Math.abs(x) / Math.SQRT2;
-  const t = 1 / (1 + p * ax);
-  return 0.5 * (1 + sign * (1 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp(-ax * ax)));
-}
-export function bsPrice(S: number, K: number, T: number, r: number, v: number, call: boolean) {
-  const d1 = (Math.log(S / K) + (r + (v * v) / 2) * T) / (v * Math.sqrt(T));
-  const d2 = d1 - v * Math.sqrt(T);
-  return call ? S * cnd(d1) - K * Math.exp(-r * T) * cnd(d2) : K * Math.exp(-r * T) * cnd(-d2) - S * cnd(-d1);
-}
-/** Implied volatility by bisection; returns a fraction (0.12 = 12%). */
-export function impliedVol(price: number, S: number, K: number, T: number, r: number, call: boolean) {
-  let lo = 0.001, hi = 3;
-  if (price <= 0 || T <= 0) return 0;
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (bsPrice(S, K, T, r, mid, call) > price) hi = mid;
-    else lo = mid;
-  }
-  return (lo + hi) / 2;
-}
-
 export async function niftyOptionChain(spot: number, strikesEachSide = 10) {
   const raw = await redis().get(CHAIN_KEY);
   if (!raw) return null;
@@ -242,7 +218,7 @@ export async function niftyOptionChain(spot: number, strikesEachSide = 10) {
       change: q.last_price - q.ohlc.close,
       oi: q.oi ?? 0,
       oiChange: (q.oi ?? 0) - (prevOi[key] ?? q.oi ?? 0),
-      iv: +(impliedVol(q.last_price, spot, c.k, T, r, c.t === "CE") * 100).toFixed(1),
+      iv: +((impliedVol(q.last_price, { type: c.t as OptionType, spot, strike: c.k, t: T, r }) ?? 0) * 100).toFixed(1),
       volume: q.volume ?? 0,
     };
   };

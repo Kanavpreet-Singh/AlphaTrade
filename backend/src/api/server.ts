@@ -20,6 +20,7 @@ import { QUEUE, queue } from "../jobs/queues";
 import { backtests, BacktestValidationError } from "../backtest/service";
 import { describeStrategies, UnknownStrategyError } from "../backtest/strategies";
 import { enqueueBacktest } from "../jobs/handlers";
+import { OptionStrategyAnalyzer, STRATEGY_PRESETS, bsGreeks, buildPreset, impliedVol } from "../options/analytics";
 import * as v from "./views";
 
 // Stateless HTTP API. Run as many replicas as needed behind a load balancer:
@@ -69,7 +70,7 @@ export async function buildServer() {
 
   app.setErrorHandler((error, req, reply) => {
     const err = error as Error & { statusCode?: number };
-    if (err instanceof BacktestValidationError || err instanceof UnknownStrategyError) return reply.status(400).send({ error: err.message });
+    if (err instanceof BacktestValidationError || err instanceof UnknownStrategyError || /^Unknown preset/.test(err.message)) return reply.status(400).send({ error: err.message });
     if (err instanceof z.ZodError) return reply.status(400).send({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
     const status = err.statusCode;
     if (status && status < 500) return reply.status(status).send({ error: err.message });
@@ -139,6 +140,44 @@ export async function buildServer() {
   });
   app.get<{ Params: { id: string } }>("/api/invocations/:id", pub, async (req, reply) => (await v.invocationByIdView(req.params.id)) ?? reply.status(404).send({ error: "No such call" }));
   app.get("/api/settings", () => getSettings());
+
+  // ---------------------------------------------------------------- options analytics (public, compute only)
+  const OptionLegBody = z.object({
+    type: z.enum(["CE", "PE", "FUT"]),
+    side: z.enum(["buy", "sell"]),
+    strike: z.number().positive(),
+    qty: z.number().positive().max(1e6),
+    premium: z.number().min(0),
+    vol: z.number().min(0.001).max(5),
+    expiryDays: z.number().min(0).max(3650),
+  });
+  app.post("/api/options/analyze", async (req) => {
+    const body = z
+      .object({ legs: z.array(OptionLegBody).min(1).max(12), spot: z.number().positive(), r: z.number().min(-0.1).max(0.5).default(0.065), daysForward: z.number().min(0).default(0) })
+      .parse(req.body);
+    return new OptionStrategyAnalyzer(body.legs, { spot: body.spot, r: body.r }).report(body.daysForward);
+  });
+  app.get<{ Querystring: Record<string, string> }>("/api/options/presets/:id", async (req) => {
+    const q = z
+      .object({
+        spot: z.coerce.number().positive(),
+        strikeStep: z.coerce.number().positive().default(50),
+        vol: z.coerce.number().min(0.01).max(5).default(0.14),
+        r: z.coerce.number().default(0.065),
+        expiryDays: z.coerce.number().min(1).max(365).default(14),
+        lotSize: z.coerce.number().int().positive().default(75),
+        lots: z.coerce.number().int().min(1).max(100).default(1),
+      })
+      .parse(req.query);
+    return buildPreset((req.params as { id: string }).id, q);
+  });
+  app.get("/api/options/presets", pub, () => Object.entries(STRATEGY_PRESETS).map(([id, p]) => ({ id, name: p.name, view: p.view })));
+  app.post("/api/options/implied-vol", async (req) => {
+    const b = z.object({ type: z.enum(["CE", "PE"]), price: z.number().positive(), spot: z.number().positive(), strike: z.number().positive(), expiryDays: z.number().positive(), r: z.number().default(0.065) }).parse(req.body);
+    const o = { type: b.type, spot: b.spot, strike: b.strike, t: b.expiryDays / 365, r: b.r };
+    const vol = impliedVol(b.price, o);
+    return { impliedVol: vol, greeks: vol == null ? null : bsGreeks({ ...o, vol }) };
+  });
 
   // ---------------------------------------------------------------- backtests (public reads)
   app.get("/api/strategies", pub, () => describeStrategies());

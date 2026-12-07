@@ -1,5 +1,4 @@
-// Pure indicator maths. The agent worker will reuse these to build the LLM
-// prompt, so keep them dependency-free.
+// Pure indicator maths, shared with the frontend (frontend/src/lib/indicators.ts).
 
 export function ema(values: number[], period: number): (number | null)[] {
   const k = 2 / (period + 1);

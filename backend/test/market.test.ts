@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isSessionOpen } from "../src/market/hours";
 import { quoteFromIntraday } from "../src/market/providers/yahoo";
-import { bsPrice, frontMonth, impliedVol, parseInstrumentsCsv } from "../src/market/providers/kite";
+import { frontMonth, parseInstrumentsCsv } from "../src/market/providers/kite";
+import { bsPrice, impliedVol } from "../src/options/analytics";
 
 const ist = (s: string) => new Date(`${s}+05:30`);
 
@@ -46,7 +47,8 @@ test("Kite instruments CSV parsing and front-month selection", () => {
 
 test("implied volatility inverts Black–Scholes", () => {
   for (const call of [true, false]) {
-    const price = bsPrice(26_000, 26_100, 7 / 365, 0.065, 0.14, call);
-    assert.ok(Math.abs(impliedVol(price, 26_000, 26_100, 7 / 365, 0.065, call) - 0.14) < 1e-4);
+    const o = { type: call ? ("CE" as const) : ("PE" as const), spot: 26_000, strike: 26_100, t: 7 / 365, r: 0.065 };
+    const price = bsPrice({ ...o, vol: 0.14 });
+    assert.ok(Math.abs(impliedVol(price, o)! - 0.14) < 1e-4);
   }
 });
