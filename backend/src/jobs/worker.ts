@@ -46,6 +46,8 @@ export function startWorkers() {
     new Worker(QUEUE.market, instrumented(MARKET), { ...base, concurrency: 1 }),
     new Worker(QUEUE.maintenance, instrumented(MAINTENANCE), { ...base, concurrency: 1 }),
     new Worker(QUEUE.dispatch, instrumented({ dispatch: () => h.dispatchJob() }), { ...base, concurrency: 1 }),
+    // Backtests are CPU-bound; two per worker keeps the event loop responsive for other queues.
+    new Worker(QUEUE.backtests, instrumented({ backtest: (job) => h.backtestJob(job.data) }), { ...base, concurrency: 2, lockDuration: 5 * 60_000 }),
     ...PROVIDERS.map(
       (p) =>
         new Worker(QUEUE.agents(p), instrumented({ cycle: (job) => h.agentJob(job.data) }), {

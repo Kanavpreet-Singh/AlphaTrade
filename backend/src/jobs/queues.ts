@@ -8,6 +8,7 @@ import { dailyBarsStale } from "../market/data";
 //   market        price refresh, stops, daily bars, contract sync, expiry square-off
 //   maintenance   portfolio snapshots, retention, holiday reload
 //   dispatch      once a minute: decides which models are due, enqueues their cycles
+//   backtests     on-demand strategy backtests (CPU-bound, small concurrency)
 //   agents:<provider>
 //                 one decision cycle per job. A queue per provider gives each its own
 //                 rate limit and concurrency, so a slow or throttled provider never
@@ -20,6 +21,7 @@ export const QUEUE = {
   market: "market",
   maintenance: "maintenance",
   dispatch: "dispatch",
+  backtests: "backtests",
   agents: (provider: string) => `agents-${provider}`,
 } as const;
 

@@ -9,6 +9,7 @@ import { kiteReady, storeClosingOi } from "../market/providers/kite";
 import { providerAvailable, runCycle } from "../agents/runner";
 import { enforceStops, squareOffExpiring } from "../trading/broker";
 import { accountState } from "../trading/portfolio";
+import { backtests } from "../backtest/service";
 import { QUEUE, queue } from "./queues";
 
 const log = child("jobs");
@@ -127,4 +128,18 @@ export async function dispatchJob() {
 export async function agentJob(data: { modelId: string }) {
   const inv = await runCycle(data.modelId);
   return inv ? { invocationId: inv.id, error: inv.error ?? null } : { skipped: "cycle already running" };
+}
+
+// ---------------------------------------------------------------- backtests
+
+export async function backtestJob(data: { backtestId: string }) {
+  const r = await backtests.execute(data.backtestId);
+  return r ? { trades: r.trades.length, finalEquity: r.finalEquity } : { skipped: "already run or invalid" };
+}
+
+/** Store a backtest request and queue it; the job id is the run id, so it is queued once. */
+export async function enqueueBacktest(raw: unknown) {
+  const run = await backtests.create(raw);
+  await queue(QUEUE.backtests).add("backtest", { backtestId: run.id }, { jobId: run.id, attempts: 1 });
+  return run;
 }

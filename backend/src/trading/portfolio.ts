@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { sessionStart } from "../market/hours";
+import { unrealised } from "./portfolio-math";
 
 // Accounting model (paper):
 //   opening a position blocks `margin = notional * marginRate` from cash
@@ -18,9 +19,7 @@ export async function latestPrices(symbols: string[]) {
   return new Map(quotes.map((q) => [q.symbol, q.ltp]));
 }
 
-export function unrealised(p: { side: string; qty: number; entryPrice: number }, ltp: number) {
-  return (ltp - p.entryPrice) * p.qty * (p.side === "long" ? 1 : -1);
-}
+export { unrealised };
 
 export async function accountState(modelId: string) {
   const model = await db.agentModel.findUniqueOrThrow({ where: { id: modelId } });

@@ -63,6 +63,7 @@ flowchart LR
     Market[market queue]
     Maint[maintenance queue]
     Dispatch[dispatch queue]
+    Backtests[backtests queue]
     AgentsA[agents-anthropic]
     AgentsO[agents-openrouter]
     AgentsB[agents-baseline]
@@ -114,6 +115,9 @@ backend/
   src/api/                Fastify server, views (response shapes)
   src/jobs/               queue topology, schedules, handlers, workers
   src/agents/             prompt, tools, cycle runner
+  src/backtest/           event-driven backtester, strategies, simulated account, service
+  src/analytics/          performance analytics (Sharpe, Sortino, drawdown, VaR, alpha/beta)
+  src/trading/execution/  slippage and transaction-cost models, execution simulator
   src/agents/providers/   AgentProvider interface, shared tool loop, Claude / OpenRouter / rule-based, registry
   src/trading/            paper broker, portfolio accounting
   src/trading/risk/       risk engine and its rule classes
@@ -158,6 +162,7 @@ Useful commands in `backend/`:
 | `npm test` | Unit tests (risk rules, market hours, quotes, Kite parsing, IV, indicators) |
 | `npm run typecheck` | TypeScript check |
 | `npm run run-once -- claude` | Run one decision cycle for a model now and print the result |
+| `npm run backtest -- --strategy ema-crossover --symbols RELIANCE,TCS --from 2026-01-01` | Run a backtest inline and print its report (`--params '{"fast":10}'`, `--interval 5m`) |
 | `npm run seed` | Re-seed instruments, models, holidays and settings (keeps existing state) |
 | `IGNORE_MARKET_HOURS=true npm run dev` | Let models trade outside NSE hours, for testing |
 
@@ -250,6 +255,33 @@ Entry charges are paid from cash on open; exit charges come out of the proceeds;
 
 Intraday snapshots are collapsed to one close per IST day before computing returns, so the ratios are comparable to published fund statistics. The leaderboard shows Sharpe, Sortino, drawdown, win rate and profit factor; `GET /api/models/:id/analytics` returns the full report plus daily returns.
 **Why:** return alone rewards luck and leverage. Ranking models fairly needs risk-adjusted measures, and the same analyzer scores backtests, so live and simulated results are directly comparable.
+
+### 4c. Backtesting engine
+
+**Chosen:** an event-driven backtester ([`backtest/`](backend/src/backtest)) that replays stored candles through a `Strategy` and the **same** `RiskEngine`, `ExecutionSimulator` and `PerformanceAnalyzer` as live trading.
+
+```mermaid
+flowchart LR
+  Bars[(Candles)] --> T[Merged timeline]
+  T --> F["1 · fill last bar's orders<br/>at this bar's open"]
+  F --> S["2 · stops / targets<br/>vs bar high-low"]
+  S --> M["3 · mark to market<br/>at the close"]
+  M --> St["4 · strategy.onBar(history ≤ now)"]
+  St -->|signals| P[Pending orders]
+  P --> F
+  F -.-> R{{RiskEngine}}
+  F -.-> X{{ExecutionSimulator}}
+  M --> A{{PerformanceAnalyzer}}
+```
+
+- **No look-ahead bias:** a signal computed on a bar's close fills at the *next* bar's open, and strategies only see history up to the current bar.
+- **Conservative intrabar fills:** a gap through a stop fills at the open, not the stop price; if one bar touches both the stop and the target, the stop is assumed to fill first.
+- **Strategies** are classes behind one interface, each with a zod-validated parameter schema: EMA crossover, RSI mean reversion, Donchian breakout (long/short) and buy-and-hold. `PerSymbolStrategy` holds the shared sizing, lot rounding and bracket logic (template method).
+- **Live and simulated share code:** the rule-based baseline competitor is the `EmaCrossoverStrategy` run through an adapter (`RuleBasedProvider`) that builds the strategy's context from the database and turns its signals into ordinary tool calls. Backtesting the baseline tests exactly the code that trades.
+- **Execution:** `POST /api/admin/backtests` stores the run and queues it on the `backtests` queue (the job id is the run id, so it runs once; a `queued → running` compare-and-set guards against double execution). Results, a thinned equity curve, the Nifty buy-and-hold curve and the trade list are stored with the run, and a `backtest` event is published when it finishes. `npm run backtest` runs one inline from the CLI.
+
+**Why:** it answers "is this model actually better than a simple rule?" with the same accounting the leaderboard uses, and any strategy can be tested before it competes.
+**Cost:** fills use bar data, not ticks, so intrabar ordering is assumed; daily bars cover about a year and 5-minute bars about ten days (the retention window).
 
 ### 5. Market data behind a provider interface
 
@@ -364,7 +396,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 
 ### 17. Testing and CI
 
-- **Unit tests:** cover the code where a bug costs money or misleads: every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
+- **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
 - **CI:** GitHub Actions runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
 
 ## Scaling
@@ -432,10 +464,12 @@ Public (read-only, cached):
 | `GET /api/invocations?modelId=&limit=&before=` | Model calls, with tool calls |
 | `GET /api/invocations/:id` | One model call |
 | `GET /api/settings` | Risk limits and kill-switch state |
+| `GET /api/strategies` | Backtestable strategies with descriptions and default parameters |
+| `GET /api/backtests`, `GET /api/backtests/:id` | Backtest runs; one run with its report, curves and trades |
 | `GET /api/events` | Server-Sent Events stream |
 | `GET /api/health`, `GET /api/ready`, `GET /metrics` | Probes and metrics |
 
-Admin (`Authorization: Bearer <ADMIN_TOKEN>`): `PUT /api/admin/settings`, `POST /api/admin/kill-switch`, `PUT /api/admin/models/:id`, `PUT /api/admin/watchlist`, `POST /api/admin/models/:id/run`, `GET|POST /api/admin/holidays`, `DELETE /api/admin/holidays/:date`, `PUT /api/admin/kite-token`, `POST /api/admin/refresh-prices`.
+Admin (`Authorization: Bearer <ADMIN_TOKEN>`): `PUT /api/admin/settings`, `POST /api/admin/kill-switch`, `PUT /api/admin/models/:id`, `PUT /api/admin/watchlist`, `POST /api/admin/models/:id/run`, `GET|POST /api/admin/holidays`, `DELETE /api/admin/holidays/:date`, `PUT /api/admin/kite-token`, `POST /api/admin/refresh-prices`, `POST /api/admin/backtests` (body: `{strategy, symbols, from, to?, interval?, params?, initialCapital?}`, returns 202 with the queued run).
 
 ## Data model
 
@@ -450,6 +484,7 @@ Admin (`Authorization: Bearer <ADMIN_TOKEN>`): `PUT /api/admin/settings`, `POST 
 | `ToolCall` | Each tool call in an invocation, with risk outcome |
 | `Decision` | The feed: open, close or hold with reasoning and risk outcome |
 | `PortfolioSnapshot` | Equity and cash per model over time (one shared timestamp per snapshot round) |
+| `Backtest` | A backtest run: strategy, parameters, range, status, report, curves and trades |
 | `MarketHoliday` | NSE trading holidays |
 | `Settings` | Singleton: risk limits and kill switch |
 

@@ -16,7 +16,8 @@
     "build": "node build.mjs",
     "start:api": "ROLE=api node --enable-source-maps dist/index.js",
     "start:worker": "ROLE=worker node --enable-source-maps dist/index.js",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "backtest": "tsx src/scripts/backtest.ts"
   },
   "type": "module",
   "dependencies": {

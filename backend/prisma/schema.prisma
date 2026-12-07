@@ -185,3 +185,28 @@ model Settings {
   requireStop    Boolean @default(true)
   tradingPaused  Boolean @default(false)
 }
+
+/// A backtest run: a strategy replayed over stored candles through the live
+/// risk engine and execution model. Results are stored with the run.
+model Backtest {
+  id             String    @id @default(cuid())
+  status         String    @default("queued") // queued | running | done | failed
+  strategy       String
+  params         Json
+  symbols        String[]
+  interval       String // "1d" | "5m"
+  from           DateTime
+  to             DateTime
+  initialCapital Float
+  createdAt      DateTime  @default(now())
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  durationMs     Int?
+  error          String?
+  summary        Json? // performance report and totals
+  equityCurve    Json?
+  benchmarkCurve Json?
+  trades         Json?
+
+  @@index([createdAt])
+}

@@ -2,7 +2,7 @@
 import { build } from "esbuild";
 
 await build({
-  entryPoints: ["src/index.ts", "src/scripts/runOnce.ts", "src/seed.ts"],
+  entryPoints: ["src/index.ts", "src/scripts/runOnce.ts", "src/scripts/backtest.ts", "src/seed.ts"],
   outdir: "dist",
   bundle: true,
   platform: "node",

@@ -10,7 +10,8 @@ export type AppEvent =
   | { type: "position"; modelId: string; symbol: string; status: "open" | "closed" }
   | { type: "snapshot"; at: number }
   | { type: "quotes"; at: number; count: number }
-  | { type: "settings"; tradingPaused: boolean };
+  | { type: "settings"; tradingPaused: boolean }
+  | { type: "backtest"; id: string; status: "done" | "failed" };
 
 const CHANNEL = "alphatrade:events";
 const log = child("events");

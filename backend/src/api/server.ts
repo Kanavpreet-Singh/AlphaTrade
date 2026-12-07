@@ -17,6 +17,9 @@ import { isMarketOpen, loadHolidays } from "../market/hours";
 import { kiteReady, niftyOptionChain, setKiteAccessToken } from "../market/providers/kite";
 import { providerAvailable } from "../agents/runner";
 import { QUEUE, queue } from "../jobs/queues";
+import { backtests, BacktestValidationError } from "../backtest/service";
+import { describeStrategies, UnknownStrategyError } from "../backtest/strategies";
+import { enqueueBacktest } from "../jobs/handlers";
 import * as v from "./views";
 
 // Stateless HTTP API. Run as many replicas as needed behind a load balancer:
@@ -66,6 +69,7 @@ export async function buildServer() {
 
   app.setErrorHandler((error, req, reply) => {
     const err = error as Error & { statusCode?: number };
+    if (err instanceof BacktestValidationError || err instanceof UnknownStrategyError) return reply.status(400).send({ error: err.message });
     if (err instanceof z.ZodError) return reply.status(400).send({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
     const status = err.statusCode;
     if (status && status < 500) return reply.status(status).send({ error: err.message });
@@ -135,6 +139,11 @@ export async function buildServer() {
   });
   app.get<{ Params: { id: string } }>("/api/invocations/:id", pub, async (req, reply) => (await v.invocationByIdView(req.params.id)) ?? reply.status(404).send({ error: "No such call" }));
   app.get("/api/settings", () => getSettings());
+
+  // ---------------------------------------------------------------- backtests (public reads)
+  app.get("/api/strategies", pub, () => describeStrategies());
+  app.get<{ Querystring: { limit?: string } }>("/api/backtests", (req) => backtests.list(Number(req.query.limit) || 50));
+  app.get<{ Params: { id: string } }>("/api/backtests/:id", async (req, reply) => (await backtests.get(req.params.id)) ?? reply.status(404).send({ error: "No such backtest" }));
 
   // ---------------------------------------------------------------- live events (SSE)
   app.get("/api/events", (req, reply) => {
@@ -233,6 +242,9 @@ export async function buildServer() {
       return syncKiteContracts();
     });
     admin.post("/api/admin/refresh-prices", async () => refreshIntraday());
+
+    // Queue a backtest; poll GET /api/backtests/:id or listen for the "backtest" event.
+    admin.post("/api/admin/backtests", async (req, reply) => reply.status(202).send(await enqueueBacktest(req.body)));
   });
 
   return app;
