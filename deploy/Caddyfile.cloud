@@ -1,0 +1,16 @@
+# Public HTTPS gateway for a single-VM deployment (docker-compose.cloud.yml).
+# Caddy obtains and renews a Let's Encrypt certificate for API_DOMAIN on its own;
+# ports 80 and 443 must be reachable from the internet.
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy {
+		dynamic a api 4000 {
+			refresh 10s
+		}
+		lb_policy round_robin
+		health_uri /api/health
+		health_interval 10s
+		# Stream Server-Sent Events immediately instead of buffering them.
+		flush_interval -1
+	}
+}

@@ -1,0 +1,20 @@
+# Override for a single internet-facing VM: the gateway serves the API over
+# HTTPS on 80/443 with an automatic certificate for API_DOMAIN.
+# The frontend usually runs on Vercel, so `web` is not started here.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.cloud.yml up -d --build db redis migrate api worker gateway
+#
+# See docs/DEPLOYMENT.md.
+services:
+  gateway:
+    ports: !override ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env, e.g. alphatrade-api.duckdns.org}
+    volumes: !override
+      - ./deploy/Caddyfile.cloud:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+volumes:
+  caddydata:
+  caddyconfig:

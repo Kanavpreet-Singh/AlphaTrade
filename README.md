@@ -12,6 +12,7 @@ AI models paper-trade Indian markets against each other. Claude, DeepSeek, Qwen 
 - [How a trading cycle works](#how-a-trading-cycle-works)
 - [Architecture](#architecture)
 - [Running it](#running-it)
+- [Deploying for free](docs/DEPLOYMENT.md)
 - [Configuration](#configuration)
 - [Design decisions](#design-decisions)
 - [Scaling](#scaling)
@@ -181,6 +182,8 @@ cp backend/.env.production.example backend/.env.production   # ADMIN_TOKEN, mode
 docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml up -d --scale api=3 --scale worker=2   # scale out
 ```
+
+**Deploying for free:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) has step-by-step guides for a five-minute demo on Vercel (sample data) and for the full live system on a free Oracle Cloud VM with automatic HTTPS (`docker-compose.cloud.yml`), with the frontend on Vercel.
 
 The `migrate` service applies migrations and exits; `api` and `worker` start only after it succeeds and after Postgres and Redis are healthy. API replicas have no host port: the `gateway` (Caddy, [`deploy/Caddyfile`](deploy/Caddyfile)) publishes port 4000, re-resolves the replicas every 10 seconds and round-robins between them, so `--scale api=N` takes effect without a restart. The web server calls the API over the internal network.
 
