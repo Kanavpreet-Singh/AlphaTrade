@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import { Trophy, CandlestickChart, Bot, ListOrdered, FileSearch, FlaskConical, Sigma, SlidersHorizontal } from "lucide-react";
+import { Trophy, CandlestickChart, Bot, ListOrdered, FileSearch, FlaskConical, ScanSearch, Sigma, SlidersHorizontal } from "lucide-react";
 
 const NAV = [
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/models", label: "Models", icon: Bot },
   { href: "/trades", label: "Trades", icon: ListOrdered },
   { href: "/inspector", label: "Inspector", icon: FileSearch },
+  { href: "/screener", label: "Screener", icon: ScanSearch },
   { href: "/options", label: "Options", icon: Sigma },
   { href: "/backtests", label: "Backtests", icon: FlaskConical },
   { href: "/settings", label: "Settings", icon: SlidersHorizontal },

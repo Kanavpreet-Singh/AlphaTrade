@@ -116,6 +116,7 @@ backend/
   src/jobs/               queue topology, schedules, handlers, workers
   src/agents/             prompt, tools, cycle runner
   src/backtest/           event-driven backtester, strategies, simulated account, service
+  src/screener.ts         screener query language: lexer, parser, type checker, evaluator (shared with frontend)
   src/options/            Black-Scholes, Greeks, implied vol, multi-leg strategy analysis (shared with frontend)
   src/analytics/          performance analytics (Sharpe, Sortino, drawdown, VaR, alpha/beta)
   src/trading/execution/  slippage and transaction-cost models, execution simulator
@@ -297,6 +298,24 @@ The **Options** page is an interactive builder: pick a preset or edit legs (side
 **Why:** options analytics is where pricing theory, numerical methods and UI meet; sharing one tested module keeps the API, the option chain and the builder consistent.
 **Cost:** Black-Scholes assumes constant volatility (no smile) and European exercise, which matches NSE index options but not every instrument.
 
+### 4e. Screener query language
+
+**Chosen:** a small domain-specific language for stock screens, implemented as a classic compiler pipeline in [`screener.ts`](backend/src/screener.ts) (shared verbatim with the frontend):
+
+```
+rsi(14) < 50 and close > sma(100) and volume > 1.5 * avg_volume(20)
+sector = "Banking" and volatility(20) < 20
+```
+
+- **Lexer** turns the text into tokens (numbers, strings, identifiers, operators), recording each token's column.
+- **Recursive-descent parser** builds an AST with the usual precedence: `or` < `and` < `not` < comparison < `+ -` < `* /` < unary minus.
+- **Type checker** runs before any data is touched: unknown fields and functions, wrong arity, non-integer lookbacks, comparing text with numbers or joining numbers with `and` are all rejected with the exact column (`Unknown field "rsi" (at column 1). Did you mean rsi(…)?`). The UI compiles on every keystroke and draws a caret under the error.
+- **Evaluator** walks the AST per instrument, with indicator functions over daily bars (SMA, EMA, RSI, MACD histogram, N-bar high/low, return, annualised volatility, ATR with Wilder smoothing, average volume), memoised per row. Missing history is three-valued: `sma(200)` on a young listing is unknown, so the row neither matches the condition nor its negation.
+- **Results** show the values behind every comparison as columns, so a screen explains why each row matched.
+
+The API (`POST /api/screener`) caches the universe (quotes plus a year of daily bars) in Redis for 60 seconds, so screens cost no database queries after the first. Without a backend the page runs the same code in the browser on sample data.
+**Why:** a query language is more expressive than a form of dropdowns, and a parser with precise errors is what makes it usable.
+
 ### 5. Market data behind a provider interface
 
 **Chosen:** `MarketDataProvider` with two implementations, picked per instrument (`Instrument.dataSource`):
@@ -410,7 +429,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 
 ### 17. Testing and CI
 
-- **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), options pricing (textbook values, put-call parity, Greeks against finite differences, IV round trips, strategy extremes and breakevens), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
+- **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), the screener language (precedence, error columns, type errors, three-valued missing data), options pricing (textbook values, put-call parity, Greeks against finite differences, IV round trips, strategy extremes and breakevens), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
 - **CI:** GitHub Actions checks that the shared maths files are identical in both apps, and runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
 
 ## Scaling
@@ -481,6 +500,8 @@ Public (read-only, cached):
 | `POST /api/options/analyze` | Analyse a multi-leg options position: `{legs, spot, r?, daysForward?}` → payoff curves, Greeks, max profit/loss, breakevens, probability of profit |
 | `GET /api/options/presets`, `GET /api/options/presets/:id?spot=` | Strategy presets, and one priced around a spot |
 | `POST /api/options/implied-vol` | Implied volatility and Greeks from an option price |
+| `POST /api/screener` | Run a screen: `{query, limit?}` → matching instruments with the values behind each comparison; 400 with the error column on a bad query |
+| `GET /api/screener/fields` | Fields, functions and example screens |
 | `GET /api/strategies` | Backtestable strategies with descriptions and default parameters |
 | `GET /api/backtests`, `GET /api/backtests/:id` | Backtest runs; one run with its report, curves and trades |
 | `GET /api/events` | Server-Sent Events stream |

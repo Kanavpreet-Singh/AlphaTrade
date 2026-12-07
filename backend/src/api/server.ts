@@ -21,6 +21,7 @@ import { backtests, BacktestValidationError } from "../backtest/service";
 import { describeStrategies, UnknownStrategyError } from "../backtest/strategies";
 import { enqueueBacktest } from "../jobs/handlers";
 import { OptionStrategyAnalyzer, STRATEGY_PRESETS, bsGreeks, buildPreset, impliedVol } from "../options/analytics";
+import { CompiledQuery, EXAMPLE_SCREENS, FIELDS, FUNCTIONS, QueryError } from "../screener";
 import * as v from "./views";
 
 // Stateless HTTP API. Run as many replicas as needed behind a load balancer:
@@ -70,6 +71,7 @@ export async function buildServer() {
 
   app.setErrorHandler((error, req, reply) => {
     const err = error as Error & { statusCode?: number };
+    if (err instanceof QueryError) return reply.status(400).send({ error: err.message, position: err.pos });
     if (err instanceof BacktestValidationError || err instanceof UnknownStrategyError || /^Unknown preset/.test(err.message)) return reply.status(400).send({ error: err.message });
     if (err instanceof z.ZodError) return reply.status(400).send({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
     const status = err.statusCode;
@@ -177,6 +179,27 @@ export async function buildServer() {
     const o = { type: b.type, spot: b.spot, strike: b.strike, t: b.expiryDays / 365, r: b.r };
     const vol = impliedVol(b.price, o);
     return { impliedVol: vol, greeks: vol == null ? null : bsGreeks({ ...o, vol }) };
+  });
+
+  // ---------------------------------------------------------------- screener (public)
+  app.get("/api/screener/fields", pub, () => ({ fields: FIELDS, functions: FUNCTIONS, examples: EXAMPLE_SCREENS }));
+  app.post("/api/screener", async (req) => {
+    const { query, limit } = z.object({ query: z.string().max(1_000), limit: z.number().int().min(1).max(500).default(100) }).parse(req.body);
+    const compiled = CompiledQuery.compile(query); // QueryError -> 400 with the column
+    const universe = await cached("screener:universe", 60, v.screenerUniverse);
+    const t0 = performance.now();
+    const matches = compiled.run(universe);
+    return {
+      query,
+      columns: compiled.columns.map((c) => c.label),
+      scanned: universe.length,
+      matched: matches.length,
+      tookMs: +(performance.now() - t0).toFixed(2),
+      results: matches.slice(0, limit).map((m) => {
+        const r = universe.find((u) => u.symbol === m.symbol)!;
+        return { ...m, ltp: r.ltp, changePct: r.prevClose ? (r.ltp / r.prevClose - 1) * 100 : 0, sector: r.sector ?? undefined };
+      }),
+    };
   });
 
   // ---------------------------------------------------------------- backtests (public reads)

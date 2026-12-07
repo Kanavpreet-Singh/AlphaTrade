@@ -7,6 +7,8 @@ import { usdInr } from "../market/data";
 import { BENCHMARK } from "../market/universe";
 import { providerAvailable } from "../agents/runner";
 import { PerformanceAnalyzer } from "../analytics/performance";
+import { sessionStart } from "../market/hours";
+import type { ScreenerRow } from "../screener";
 import { accountState } from "../trading/portfolio";
 
 const sec = (d: Date) => Math.floor(d.getTime() / 1000);
@@ -270,4 +272,34 @@ function invocationView(
     response: i.error ? `Error: ${i.error}` : i.response,
     toolCalls: i.toolCalls.map((t) => ({ name: t.name, args: t.args, result: t.result, risk: t.risk })),
   };
+}
+
+/** Every tradable instrument with its quote and about a year of completed daily bars, for the screener. */
+export async function screenerUniverse(): Promise<ScreenerRow[]> {
+  const insts = await db.instrument.findMany({ where: { assetClass: { not: "index" } }, include: { quote: true } });
+  const withQuote = insts.filter((i) => i.quote);
+  const today = sessionStart();
+  const candles = await db.candle.findMany({
+    where: { interval: "1d", symbol: { in: withQuote.map((i) => i.symbol) }, time: { lt: today, gte: new Date(today.getTime() - 400 * 86_400_000) } },
+    orderBy: { time: "asc" },
+    select: { symbol: true, high: true, low: true, close: true, volume: true },
+  });
+  const bars = new Map<string, ScreenerRow["bars"]>();
+  for (const { symbol, ...b } of candles) {
+    const list = bars.get(symbol) ?? [];
+    list.push(b);
+    bars.set(symbol, list);
+  }
+  return withQuote.map((i) => ({
+    symbol: i.symbol,
+    sector: i.sector,
+    assetClass: i.assetClass,
+    ltp: i.quote!.ltp,
+    open: i.quote!.open,
+    high: i.quote!.high,
+    low: i.quote!.low,
+    prevClose: i.quote!.prevClose,
+    volume: i.quote!.volume,
+    bars: bars.get(i.symbol) ?? [],
+  }));
 }
