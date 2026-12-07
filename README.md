@@ -217,7 +217,8 @@ Each decision lists what was chosen, why, and what it costs.
 **Chosen:** models can only act through `openPosition`, `closePosition` and `hold`. Every order passes the risk manager ([`trading/risk.ts`](backend/src/trading/risk.ts)) before reaching the broker, and the rejection reason is returned to the model as the tool result.
 **Rules:** kill switch; market session and holidays; instrument is tradable and on the watchlist; price is fresh; contract is not expiring within a day; quantity is a positive lot multiple; stop-loss and target are on the correct sides of the price; one position per symbol; at most N open positions; daily loss limit; margin at most X% of equity; enough cash; leverage cap for derivatives.
 **Why:** LLM output is non-deterministic. Limits that matter must be guaranteed by code, and the model learns more from a precise rejection than from silent failure.
-**Testing:** the rules are a pure function (`evaluateOpen`) of a context object, so each rule has a unit test.
+**Design:** each rule is a small class implementing `RiskRule` ([`trading/risk/rules.ts`](backend/src/trading/risk/rules.ts)), and a `RiskEngine` runs them in order and stops at the first rejection (chain of responsibility). The engine is pure and synchronous, so the same instance serves live trading, the backtester and the tests. `engine.with(rule)` and `engine.without(id)` compose variants without touching existing rules; the backtester, for example, drops the live market-session rule. Every rejection carries the id of the rule that fired and is counted in `alphatrade_risk_rejections_total{rule}`.
+**Testing:** the engine is a pure function of a context object, so each rule has a unit test, plus tests for ordering, composition and listeners.
 
 ### 4. Paper broker accounting
 

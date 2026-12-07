@@ -58,3 +58,10 @@ export const marketDataFailures = new client.Counter({
   labelNames: ["provider"],
   registers: [registry],
 });
+
+export const riskRejections = new client.Counter({
+  name: "alphatrade_risk_rejections_total",
+  help: "Orders blocked by the risk engine, by rule",
+  labelNames: ["rule"],
+  registers: [registry],
+});
