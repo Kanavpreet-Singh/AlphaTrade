@@ -87,6 +87,7 @@ export async function statsView(modelId: string) {
   const sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length || 1));
 
   const closed = await db.position.findMany({ where: { modelId, status: "closed" }, select: { pnl: true } });
+  const friction = await db.position.aggregate({ where: { modelId }, _sum: { entryFees: true, exitFees: true, slippageCost: true } });
   const realised = closed.reduce((a, p) => a + (p.pnl ?? 0), 0);
   const trades = await db.decision.count({ where: { modelId, action: { in: ["open", "close"] }, risk: "approved" } });
   const cost = await db.invocation.aggregate({ where: { modelId }, _sum: { costUsd: true } });
@@ -106,6 +107,9 @@ export async function statsView(modelId: string) {
     trades,
     openPositions: acct.positions.length,
     llmCost: (cost._sum.costUsd ?? 0) * rate,
+    /** Statutory and broker charges paid, entry + exit. */
+    chargesPaid: (friction._sum.entryFees ?? 0) + (friction._sum.exitFees ?? 0),
+    slippageCost: friction._sum.slippageCost ?? 0,
   };
 }
 

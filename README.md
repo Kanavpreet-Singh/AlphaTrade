@@ -229,6 +229,16 @@ Each decision lists what was chosen, why, and what it costs.
 **Why:** one formula covers long and short, cash and derivatives, and makes leverage explicit.
 **Cost:** no intraday margin calls or MTM settlement; a loss larger than the margin floors cash at zero instead of going negative.
 
+### 4a. Realistic fills: slippage and Indian charges
+
+**Chosen:** orders don't fill at the bare last price. A pure `ExecutionSimulator` ([`trading/execution/`](backend/src/trading/execution)) combines two pluggable models:
+- **Slippage** (`SlippageModel`): half the typical spread for the asset class, plus square-root market impact, `k · √(order value / daily traded value)`, capped at 50 bps. Buys fill above the reference price and sells below it.
+- **Charges** (`CostModel`): the published schedule for a discount broker on NSE/MCX, per side: brokerage (lower of ₹20 or 0.03%), STT/CTT (0.1% both sides on equity delivery, 0.02% on futures sells), exchange transaction charges, the SEBI fee, stamp duty (buyer only) and 18% GST on brokerage and exchange fees.
+
+Entry charges are paid from cash on open; exit charges come out of the proceeds; `Position.pnl` is net of both. Each position stores `entryFees`, `exitFees` and `slippageCost`, and the leaderboard shows charges paid per model.
+**Why:** a model that trades every five minutes would look far better than it is if trading were free. With friction, over-trading costs what it costs in reality, so the leaderboard rewards decisions that clear transaction costs. The live broker and the backtester use the same simulator, so their results are comparable.
+**Cost:** the rates are a fixed schedule (configuration, not a broker feed), and impact uses the day's volume so far, which overstates impact early in the session.
+
 ### 5. Market data behind a provider interface
 
 **Chosen:** `MarketDataProvider` with two implementations, picked per instrument (`Instrument.dataSource`):
@@ -342,7 +352,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 
 ### 17. Testing and CI
 
-- **Unit tests:** cover the code where a bug costs money or misleads: every risk rule, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
+- **Unit tests:** cover the code where a bug costs money or misleads: every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
 - **CI:** GitHub Actions runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
 
 ## Scaling
@@ -443,7 +453,7 @@ Schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma). Constrai
 ## Roadmap
 
 1. **Run Kite end to end:** take a live Kite Connect account through the full path and add tests against recorded responses.
-2. **Order types:** limit orders and slippage modelling, so fills aren't always at the last price.
+2. **Order types:** limit and stop-entry orders (slippage and charges are done).
 3. **Options trading for models:** defined-risk spreads only, with the risk manager computing maximum loss.
 4. **Per-season leaderboards:** reset capital each season and keep past seasons browsable.
 5. **Authentication:** sign-in for the dashboard, with roles: viewer, operator, admin.

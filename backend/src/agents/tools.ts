@@ -109,7 +109,7 @@ export async function executeTool(modelId: string, name: string, rawInput: unkno
     return {
       name,
       args: a,
-      result: `Filled: ${a.side} ${a.quantity} ${a.symbol} @ ₹${pos.entryPrice.toFixed(2)} (paper). Stop ₹${a.stopLoss}, target ₹${a.takeProfit}.`,
+      result: `Filled: ${a.side} ${a.quantity} ${a.symbol} @ ₹${pos.entryPrice.toFixed(2)} (paper, after slippage). Charges ₹${pos.entryFees.toFixed(2)}. Stop ₹${a.stopLoss}, target ₹${a.takeProfit}.`,
       risk: "approved",
       decision: { ...d, price: pos.entryPrice },
     };
@@ -127,7 +127,7 @@ export async function executeTool(modelId: string, name: string, rawInput: unkno
     return {
       name,
       args: { symbol, reasoning: p.data.reasoning },
-      result: `Closed ${c.qty} ${symbol} @ ₹${c.exitPrice!.toFixed(2)}. Realised P&L ₹${c.pnl!.toFixed(2)}.`,
+      result: `Closed ${c.qty} ${symbol} @ ₹${c.exitPrice!.toFixed(2)}. Realised P&L ₹${c.pnl!.toFixed(2)} after ₹${(c.entryFees + (c.exitFees ?? 0)).toFixed(2)} in charges.`,
       risk: "approved",
       decision: { ...d, side: c.side, qty: c.qty, price: c.exitPrice!, pnl: c.pnl! },
     };

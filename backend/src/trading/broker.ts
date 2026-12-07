@@ -2,6 +2,7 @@ import { Prisma } from "../../generated/prisma/client";
 import { db } from "../db";
 import { publish } from "../lib/events";
 import { child } from "../lib/logger";
+import { ExecutionSimulator, sideFor } from "./execution";
 import { unrealised } from "./portfolio";
 
 // Paper broker: fills at the latest quote. Every write is atomic and guarded so
@@ -11,11 +12,23 @@ import { unrealised } from "./portfolio";
 //   - a partial unique index allows one open position per model and symbol
 //   - closing flips status open→closed with `status = 'open'` in the WHERE
 //     clause, so a stop-loss and a model close can't both settle the same position
+//
+// Fills are not at the bare last price: the ExecutionSimulator applies adverse
+// slippage (half-spread + square-root impact) and Indian statutory charges (STT,
+// exchange, SEBI, stamp duty, GST, brokerage). Entry charges are paid from cash
+// on open; exit charges are deducted from the proceeds; Position.pnl is net.
 // A live broker adapter (Kite, Upstox, ...) would implement the same functions.
 
 const log = child("broker");
 
 export class BrokerRejection extends Error {}
+
+const execution = new ExecutionSimulator();
+
+async function referenceQuote(symbol: string) {
+  const q = await db.quote.findUnique({ where: { symbol }, select: { ltp: true, volume: true } });
+  return q ? { ltp: q.ltp, dailyValue: q.volume * q.ltp } : null;
+}
 
 export async function openPosition(args: {
   modelId: string;
@@ -28,13 +41,24 @@ export async function openPosition(args: {
   takeProfit: number;
 }) {
   const inst = await db.instrument.findUniqueOrThrow({ where: { symbol: args.symbol }, select: { assetClass: true } });
+  const ref = await referenceQuote(args.symbol);
+  const fill = execution.fill({
+    assetClass: inst.assetClass,
+    side: sideFor(args.side, "open"),
+    price: args.price,
+    quantity: args.quantity,
+    dailyValue: ref?.dailyValue,
+  });
+  // Margin scales with the actual fill price; charges are paid on top.
+  const margin = args.margin * (fill.price / args.price);
+  const debit = margin + fill.fees.total;
   try {
     const pos = await db.$transaction(async (tx) => {
       const debited = await tx.agentModel.updateMany({
-        where: { id: args.modelId, cash: { gte: args.margin } },
-        data: { cash: { decrement: args.margin } },
+        where: { id: args.modelId, cash: { gte: debit } },
+        data: { cash: { decrement: debit } },
       });
-      if (debited.count === 0) throw new BrokerRejection("Not enough cash for this position.");
+      if (debited.count === 0) throw new BrokerRejection(`Not enough cash for this position and its charges (₹${debit.toFixed(0)}).`);
       return tx.position.create({
         data: {
           modelId: args.modelId,
@@ -42,8 +66,10 @@ export async function openPosition(args: {
           assetClass: inst.assetClass,
           side: args.side,
           qty: args.quantity,
-          entryPrice: args.price,
-          margin: args.margin,
+          entryPrice: fill.price,
+          margin,
+          entryFees: fill.fees.total,
+          slippageCost: fill.slippageCost,
           stopLoss: args.stopLoss,
           takeProfit: args.takeProfit,
         },
@@ -63,18 +89,35 @@ export async function openPosition(args: {
 export async function closePosition(positionId: string, reason: string) {
   const pos = await db.position.findUnique({ where: { id: positionId } });
   if (!pos || pos.status !== "open") return null;
-  const quote = await db.quote.findUnique({ where: { symbol: pos.symbol } });
-  const exit = quote?.ltp ?? pos.entryPrice;
-  const pnl = unrealised(pos, exit);
+  const ref = await referenceQuote(pos.symbol);
+  const fill = execution.fill({
+    assetClass: pos.assetClass,
+    side: sideFor(pos.side as "long" | "short", "close"),
+    price: ref?.ltp ?? pos.entryPrice,
+    quantity: pos.qty,
+    dailyValue: ref?.dailyValue,
+  });
+  const gross = unrealised(pos, fill.price);
+  const exitFees = fill.fees.total;
+  const pnl = gross - pos.entryFees - exitFees; // net of all charges
   const closed = await db.$transaction(async (tx) => {
     const flipped = await tx.position.updateMany({
       where: { id: pos.id, status: "open" },
-      data: { status: "closed", closedAt: new Date(), exitPrice: exit, pnl, closeReason: reason },
+      data: {
+        status: "closed",
+        closedAt: new Date(),
+        exitPrice: fill.price,
+        exitFees,
+        slippageCost: { increment: fill.slippageCost },
+        pnl,
+        closeReason: reason,
+      },
     });
     if (flipped.count === 0) return null; // someone else closed it first
     // One atomic statement (no read-modify-write race with a concurrent open).
+    // Entry charges were paid on open, so the credit is margin + gross P&L - exit charges.
     // A loss larger than the blocked margin is floored at zero cash (paper account).
-    const credit = pos.margin + pnl;
+    const credit = pos.margin + gross - exitFees;
     await tx.$executeRaw`UPDATE "AgentModel" SET "cash" = GREATEST(0, "cash" + ${credit}) WHERE "id" = ${pos.modelId}`;
     return tx.position.findUniqueOrThrow({ where: { id: pos.id } });
   });

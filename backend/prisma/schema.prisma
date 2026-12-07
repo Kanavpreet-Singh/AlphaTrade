@@ -31,85 +31,88 @@ model AgentModel {
 }
 
 model Instrument {
-  symbol      String  @id
+  symbol      String    @id
   name        String
   assetClass  String // equity | fno | commodity | etf | currency | index
   exchange    String
   sector      String?
-  lotSize     Int     @default(1)
-  marginRate  Float   @default(1) // share of notional blocked as margin
-  dataSource  String  @default("yahoo") // "yahoo" | "kite"
+  lotSize     Int       @default(1)
+  marginRate  Float     @default(1) // share of notional blocked as margin
+  dataSource  String    @default("yahoo") // "yahoo" | "kite"
   yahooSymbol String?
   kiteSymbol  String? // e.g. "NFO:NIFTY26DECFUT", "MCX:GOLD27FEBFUT"
   kiteToken   Int? // Kite instrument_token, used for historical candles
   expiry      DateTime?
-  onWatchlist Boolean @default(false)
-
-  @@index([assetClass])
+  onWatchlist Boolean   @default(false)
 
   quote   Quote?
   candles Candle[]
+
+  @@index([assetClass])
 }
 
 model Quote {
-  symbol    String     @id
-  ltp       Float
-  prevClose Float
-  open      Float
-  high      Float
-  low       Float
-  volume    Float
-  oi        Float? // open interest, derivatives only
-  updatedAt DateTime
+  symbol     String     @id
+  ltp        Float
+  prevClose  Float
+  open       Float
+  high       Float
+  low        Float
+  volume     Float
+  oi         Float? // open interest, derivatives only
+  updatedAt  DateTime
   instrument Instrument @relation(fields: [symbol], references: [symbol], onDelete: Cascade)
 }
 
 model Candle {
-  symbol   String
-  interval String // "5m" | "1d"
-  time     DateTime
-  open     Float
-  high     Float
-  low      Float
-  close    Float
-  volume   Float
+  symbol     String
+  interval   String // "5m" | "1d"
+  time       DateTime
+  open       Float
+  high       Float
+  low        Float
+  close      Float
+  volume     Float
   instrument Instrument @relation(fields: [symbol], references: [symbol], onDelete: Cascade)
 
   @@id([symbol, interval, time])
 }
 
 model Position {
-  id          String    @id @default(cuid())
-  modelId     String
-  symbol      String
-  assetClass  String
-  side        String // long | short
-  qty         Float
-  entryPrice  Float
-  margin      Float // cash blocked when opened
-  stopLoss    Float
-  takeProfit  Float
-  status      String    @default("open") // open | closed
-  openedAt    DateTime  @default(now())
-  closedAt    DateTime?
-  exitPrice   Float?
-  pnl         Float?
-  closeReason String?
-  model       AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  id           String     @id @default(cuid())
+  modelId      String
+  symbol       String
+  assetClass   String
+  side         String // long | short
+  qty          Float
+  entryPrice   Float
+  margin       Float // cash blocked when opened
+  entryFees    Float      @default(0) // statutory + broker charges paid on open
+  exitFees     Float? // charges paid on close
+  slippageCost Float      @default(0) // rupee cost of adverse fills, entry + exit
+  stopLoss     Float
+  takeProfit   Float
+  status       String     @default("open") // open | closed
+  openedAt     DateTime   @default(now())
+  closedAt     DateTime?
+  exitPrice    Float?
+  pnl          Float? // realised, net of entry and exit charges
+  closeReason  String?
+  model        AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  // Plus a partial unique index (see migration): one open position per model and symbol.
 
   @@index([modelId, status])
   @@index([status, symbol])
-  // Plus a partial unique index (see migration): one open position per model and symbol.
 }
 
 model Invocation {
-  id           String   @id @default(cuid())
+  id           String     @id @default(cuid())
   modelId      String
-  at           DateTime @default(now())
+  at           DateTime   @default(now())
   latencyMs    Int
-  inputTokens  Int      @default(0)
-  outputTokens Int      @default(0)
-  costUsd      Float    @default(0)
+  inputTokens  Int        @default(0)
+  outputTokens Int        @default(0)
+  costUsd      Float      @default(0)
   prompt       String
   response     String
   stopReason   String?
@@ -133,10 +136,10 @@ model ToolCall {
 }
 
 model Decision {
-  id           String   @id @default(cuid())
+  id           String     @id @default(cuid())
   modelId      String
   invocationId String
-  at           DateTime @default(now())
+  at           DateTime   @default(now())
   action       String // open | close | hold
   symbol       String?
   side         String?
@@ -155,9 +158,9 @@ model Decision {
 }
 
 model PortfolioSnapshot {
-  id      String   @id @default(cuid())
+  id      String     @id @default(cuid())
   modelId String
-  at      DateTime @default(now())
+  at      DateTime   @default(now())
   equity  Float
   cash    Float
   model   AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
