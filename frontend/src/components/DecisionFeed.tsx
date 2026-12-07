@@ -3,7 +3,8 @@ import type { AgentModel, TradeDecision } from "@/lib/types";
 import { fmtDateTime, price } from "@/lib/format";
 import { Change, ModelChip, RiskTag, SideTag } from "./ui";
 
-const ACTION_LABEL = { open: "Opened", close: "Closed", hold: "Held" } as const;
+const ACTION_LABEL = { open: "Opened", close: "Closed", hold: "Held", order: "Placed order", cancel: "Cancelled order" } as const;
+const BLOCKED_LABEL = { open: "Tried to open", close: "Tried to close", hold: "Held", order: "Tried to place order", cancel: "Tried to cancel" } as const;
 
 export function DecisionFeed({
   decisions,
@@ -27,7 +28,7 @@ export function DecisionFeed({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               {showModel && <ModelChip model={model} size="sm" />}
               <span className="font-semibold">
-                {blocked ? "Tried to open" : ACTION_LABEL[d.action]}
+                {(blocked ? BLOCKED_LABEL : ACTION_LABEL)[d.action] ?? d.action}
                 {d.symbol && (
                   <>
                     {" "}

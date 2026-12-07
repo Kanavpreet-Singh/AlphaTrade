@@ -6,6 +6,7 @@ import type {
   AgentModel,
   AssetClass,
   BacktestRun,
+  RestingOrder,
   StrategyInfo,
   Candle,
   EquityPoint,
@@ -175,4 +176,9 @@ export async function getBacktest(id: string): Promise<BacktestRun | undefined> 
   if (!BACKEND) return id === sampleBacktests.SAMPLE_ID ? sampleBacktests.sampleRun() : undefined;
   const res = await fetch(`${BACKEND}/api/backtests/${encodeURIComponent(id)}`, { cache: "no-store" });
   return res.ok ? res.json() : undefined;
+}
+
+/** Resting limit and stop orders. The sample season has none. */
+export async function getOrders(filter: { modelId?: string; status?: RestingOrder["status"] } = {}): Promise<RestingOrder[]> {
+  return BACKEND ? get(`/api/orders${qs(filter)}`) : [];
 }

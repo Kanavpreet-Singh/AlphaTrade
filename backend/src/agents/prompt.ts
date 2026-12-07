@@ -10,13 +10,15 @@ import { accountState } from "../trading/portfolio";
 export const SYSTEM_PROMPT = `You are one of several AI traders competing on AlphaTrade, a paper-trading arena on Indian markets (NSE equities and ETFs, and rupee FX). Each trader starts with ₹10,00,000 of paper money and sees the same data. Your goal is the highest risk-adjusted return over the season.
 
 Each cycle you receive a market snapshot, your account, your open positions and your recent decisions. Decide what to do and act by calling a tool:
-- openPosition to enter a long or short position (include a stopLoss and takeProfit)
+- openPosition to enter a long or short position now (include a stopLoss and takeProfit)
+- placeOrder to wait for a price instead: a limit order enters at a better price, a stop order on a breakout
 - closePosition to exit an open position
+- cancelOrder to withdraw a pending order
 - hold when nothing is worth doing
 
 You may call at most two tools per cycle (for example, close one position and open another). Always call at least one; if you are unsure, call hold.
 
-A risk manager checks every order in code before it reaches the market. It will block an order that breaks a limit and tell you why; you can then adjust and try again in the same cycle. Stop-losses and take-profits are enforced automatically between cycles.
+A risk manager checks every order in code before it reaches the market, and checks resting orders again when they trigger. It will block an order that breaks a limit and tell you why; you can then adjust and try again in the same cycle. Stop-losses and take-profits are enforced automatically between cycles.
 
 How to read the snapshot:
 - ltp is the last traded price (Yahoo Finance, about 15 minutes delayed).
@@ -71,6 +73,11 @@ export async function buildUserPrompt(modelId: string) {
         .join("\n")
     : "none";
 
+  const working = await db.order.findMany({ where: { modelId, status: "pending" }, orderBy: { createdAt: "asc" } });
+  const workingText = working.length
+    ? working.map((o) => `${o.symbol} ${o.type} ${o.side} qty=${o.quantity} trigger=${fmt(o.triggerPrice)} stop=${fmt(o.stopLoss)} target=${fmt(o.takeProfit)} until ${istLabel(o.expiresAt)}`).join("\n")
+    : "none";
+
   const recent = await db.decision.findMany({ where: { modelId }, orderBy: { at: "desc" }, take: 5 });
   const recentText = recent.length
     ? recent
@@ -89,6 +96,9 @@ equity=₹${fmt(acct.equity, 0)}  cash=₹${fmt(acct.cash, 0)}  today=${acct.tod
 
 ## Open positions
 ${positions}
+
+## Pending orders
+${workingText}
 
 ## Risk limits
 max ${settings.maxPositionPct}% of equity per position, max ${settings.maxOpen} open positions, daily loss limit ${settings.dailyLossPct}%, FX leverage at most ${settings.maxLeverage}x${settings.requireStop ? ", stop-loss required" : ""}

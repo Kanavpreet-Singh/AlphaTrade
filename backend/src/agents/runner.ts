@@ -10,6 +10,10 @@ import { executeTool, recordInvocation, type ToolOutcome } from "./tools";
 
 const log = child("runner");
 
+/** Tools that place or change orders, and the decision each records. Holds are not capped. */
+const ACTION_BY_TOOL = { openPosition: "open", closePosition: "close", placeOrder: "order", cancelOrder: "cancel" } as const;
+const isActionTool = (name: string): name is keyof typeof ACTION_BY_TOOL => name in ACTION_BY_TOOL;
+
 export interface CycleRunnerOptions {
   /** Orders (open or close) a model may place in one cycle. */
   maxActions: number;
@@ -50,17 +54,16 @@ export class AgentCycleRunner {
   private executor(agentId: string, outcomes: ToolOutcome[]): ToolExecutor {
     const { maxActions } = this.opts;
     return async (name, input) => {
-      const isAction = name === "openPosition" || name === "closePosition";
       const actionsSoFar = outcomes.filter((x) => x.decision.action !== "hold").length;
       const o: ToolOutcome =
-        isAction && actionsSoFar >= maxActions
+        isActionTool(name) && actionsSoFar >= maxActions
           ? {
               name,
               args: input,
               result: `Rejected: at most ${maxActions} actions per cycle.`,
               risk: "rejected",
               riskReason: `At most ${maxActions} actions per cycle.`,
-              decision: { action: name === "openPosition" ? "open" : "close", reasoning: "" },
+              decision: { action: ACTION_BY_TOOL[name], reasoning: "" },
             }
           : await executeTool(agentId, name, input);
       outcomes.push(o);

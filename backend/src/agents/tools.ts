@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "../db";
 import { BrokerRejection, closeBySymbol, openPosition } from "../trading/broker";
+import { orders } from "../trading/orders/manager";
 import { checkClose, checkOpen } from "../trading/risk";
 
 // The three actions a model can take. Definitions are provider-neutral JSON
@@ -16,6 +17,18 @@ export const OpenInput = z.object({
 });
 export const CloseInput = z.object({ symbol: z.string(), reasoning: z.string() });
 export const HoldInput = z.object({ reasoning: z.string() });
+export const PlaceOrderInput = z.object({
+  symbol: z.string(),
+  side: z.enum(["long", "short"]),
+  type: z.enum(["limit", "stop"]),
+  triggerPrice: z.number(),
+  quantity: z.number(),
+  stopLoss: z.number(),
+  takeProfit: z.number(),
+  validMinutes: z.number(),
+  reasoning: z.string(),
+});
+export const CancelOrderInput = z.object({ symbol: z.string(), reasoning: z.string() });
 
 export const TOOL_DEFS = [
   {
@@ -50,6 +63,40 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: "placeOrder",
+    description:
+      "Place a resting entry order that waits for a price. type 'limit' enters at a better price than now (a long below the current price, a short above it); type 'stop' enters on a breakout (a long above the current price, a short below it). When the trigger is reached the order passes the same risk checks as openPosition and fills; otherwise it expires after validMinutes. At most one working order per symbol.",
+    schema: {
+      type: "object",
+      properties: {
+        symbol: { type: "string", description: "Instrument symbol exactly as listed in the market snapshot" },
+        side: { type: "string", enum: ["long", "short"] },
+        type: { type: "string", enum: ["limit", "stop"] },
+        triggerPrice: { type: "number", description: "Price at which the order triggers" },
+        quantity: { type: "number", description: "Number of shares or units, a multiple of the lot size" },
+        stopLoss: { type: "number", description: "Stop-loss for the position once filled, on the losing side of triggerPrice" },
+        takeProfit: { type: "number", description: "Target for the position once filled, on the winning side of triggerPrice" },
+        validMinutes: { type: "number", description: "Minutes the order stays working, 1 to 375" },
+        reasoning: { type: "string", description: "One to three sentences on why, citing the indicators" },
+      },
+      required: ["symbol", "side", "type", "triggerPrice", "quantity", "stopLoss", "takeProfit", "validMinutes", "reasoning"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "cancelOrder",
+    description: "Cancel your pending order in a symbol.",
+    schema: {
+      type: "object",
+      properties: {
+        symbol: { type: "string", description: "Symbol of the pending order" },
+        reasoning: { type: "string", description: "One sentence on why" },
+      },
+      required: ["symbol", "reasoning"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "hold",
     description: "Take no action this cycle. Call this when no setup is clear enough to trade and no open position needs closing.",
     schema: {
@@ -70,7 +117,7 @@ export interface ToolOutcome {
   risk: "approved" | "rejected";
   riskReason?: string;
   decision: {
-    action: "open" | "close" | "hold";
+    action: "open" | "close" | "hold" | "order" | "cancel";
     symbol?: string;
     side?: string;
     qty?: number;
@@ -133,13 +180,39 @@ export async function executeTool(modelId: string, name: string, rawInput: unkno
     };
   }
 
+  if (name === "placeOrder") {
+    const p = PlaceOrderInput.safeParse(rawInput);
+    if (!p.success) return reject(`Invalid arguments: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`, { action: "order", reasoning: "" });
+    const a = { ...p.data, symbol: p.data.symbol.trim().toUpperCase() };
+    const d = { action: "order" as const, symbol: a.symbol, side: a.side, qty: a.quantity, price: a.triggerPrice, reasoning: a.reasoning };
+    const r = await orders.place({ modelId, ...a });
+    if (!r.ok) return reject(r.reason, d);
+    return {
+      name,
+      args: a,
+      result: `Order placed: ${a.type} ${a.side} ${a.quantity} ${a.symbol} at ₹${a.triggerPrice}, working until ${r.expiresAt.toISOString().slice(11, 16)} UTC. It fills only if the price reaches the trigger and the risk checks pass then.`,
+      risk: "approved",
+      decision: d,
+    };
+  }
+
+  if (name === "cancelOrder") {
+    const p = CancelOrderInput.safeParse(rawInput);
+    if (!p.success) return reject(`Invalid arguments: ${p.error.issues.map((i) => i.message).join("; ")}`, { action: "cancel", reasoning: "" });
+    const symbol = p.data.symbol.trim().toUpperCase();
+    const d = { action: "cancel" as const, symbol, reasoning: p.data.reasoning };
+    const r = await orders.cancel(modelId, symbol);
+    if (!r.ok) return reject(r.reason, d);
+    return { name, args: { symbol, reasoning: p.data.reasoning }, result: `Cancelled your pending order in ${symbol}.`, risk: "approved", decision: d };
+  }
+
   if (name === "hold") {
     const p = HoldInput.safeParse(rawInput);
     const reasoning = p.success ? p.data.reasoning : "Held.";
     return { name, args: rawInput, result: "No action taken.", risk: "approved", decision: { action: "hold", reasoning } };
   }
 
-  return reject(`Unknown tool ${name}. Use openPosition, closePosition or hold.`, { action: "hold", reasoning: "" });
+  return reject(`Unknown tool ${name}. Use openPosition, closePosition, placeOrder, cancelOrder or hold.`, { action: "hold", reasoning: "" });
 }
 
 /** Persist the outcome of one model call. */

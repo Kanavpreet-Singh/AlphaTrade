@@ -8,6 +8,7 @@ import { refreshDaily, refreshIntraday, syncKiteContracts } from "../market/data
 import { kiteReady, storeClosingOi } from "../market/providers/kite";
 import { providerAvailable, runCycle } from "../agents/runner";
 import { enforceStops, squareOffExpiring } from "../trading/broker";
+import { orders } from "../trading/orders/manager";
 import { accountState } from "../trading/portfolio";
 import { backtests } from "../backtest/service";
 import { QUEUE, queue } from "./queues";
@@ -23,9 +24,11 @@ export async function intradayJob() {
   if (!isMarketOpen() && minuteOfHour() % 15 !== 0) return { skipped: "outside session" };
   const r = await refreshIntraday();
   const closed = await enforceStops();
+  // Resting orders trigger on the fresh prices (only while models may trade).
+  const o = canTrade() ? await orders.process() : { filled: 0, expired: 0, rejected: 0 };
   await invalidate("leaderboard", "equity-curves");
   void publish({ type: "quotes", at: Date.now(), count: r.count });
-  return { quotes: r.count, failures: r.failures.length, stopsHit: closed.length };
+  return { quotes: r.count, failures: r.failures.length, stopsHit: closed.length, ordersFilled: o.filled, ordersExpired: o.expired };
 }
 
 export async function dailyJob() {

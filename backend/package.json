@@ -12,7 +12,7 @@
     "db:generate": "prisma generate",
     "seed": "tsx src/seed.ts",
     "run-once": "tsx src/scripts/runOnce.ts",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 test/*.test.ts",
     "build": "node build.mjs",
     "start:api": "ROLE=api node --enable-source-maps dist/index.js",
     "start:worker": "ROLE=worker node --enable-source-maps dist/index.js",

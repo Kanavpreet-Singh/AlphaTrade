@@ -31,7 +31,7 @@ export interface ToolResult {
   isError: boolean;
 }
 
-const NUDGE = "Call exactly one of the tools now: openPosition, closePosition or hold.";
+const NUDGE = "Call one of the tools now: openPosition, closePosition, placeOrder, cancelOrder or hold.";
 
 /**
  * The agent loop every LLM runs, written once (template method). Subclasses only

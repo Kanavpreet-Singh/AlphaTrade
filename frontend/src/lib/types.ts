@@ -111,7 +111,7 @@ export interface TradeDecision {
   modelId: string;
   invocationId: string;
   at: number;
-  action: "open" | "close" | "hold";
+  action: "open" | "close" | "hold" | "order" | "cancel";
   symbol?: string;
   side?: Side;
   qty?: number;
@@ -213,4 +213,22 @@ export interface BacktestRun {
   equityCurve?: EquityPoint[];
   benchmarkCurve?: EquityPoint[];
   trades?: BacktestTrade[];
+}
+
+export interface RestingOrder {
+  id: string;
+  modelId: string;
+  symbol: string;
+  side: Side;
+  type: "limit" | "stop";
+  quantity: number;
+  triggerPrice: number;
+  stopLoss: number;
+  takeProfit: number;
+  status: "pending" | "triggered" | "filled" | "rejected" | "cancelled" | "expired";
+  statusReason?: string;
+  fillPrice?: number;
+  reasoning: string;
+  createdAt: number; // unix seconds
+  expiresAt: number;
 }

@@ -35,7 +35,8 @@ export default async function InstrumentPage({ params }: PageProps<"/markets/[sy
   const held = positions.filter((p) => p.symbol === symbol);
 
   const markers: ChartMarker[] = decisions
-    .filter((d) => d.action !== "hold" && d.risk === "approved")
+    // Only fills move a position; order placements and cancels are not trades.
+    .filter((d) => (d.action === "open" || d.action === "close") && d.risk === "approved")
     .map((d) => {
       const model = models.find((x) => x.id === d.modelId)!;
       return { time: d.at, side: d.side!, action: d.action as "open" | "close", color: model.color, label: model.name.split(" ")[0] };

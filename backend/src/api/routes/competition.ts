@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { getSettings } from "../../db";
 import { cached } from "../../lib/cache";
 import { ApiRouter } from "../router";
-import { DecisionsQuery, InvocationsQuery, PositionsQuery } from "../schemas";
+import { DecisionsQuery, InvocationsQuery, OrdersQuery, PositionsQuery } from "../schemas";
 import * as v from "../views";
 
 /** Leaderboard, models, positions, decisions and model calls (public, read-only). */
@@ -18,6 +18,7 @@ export async function competitionRoutes(app: FastifyInstance) {
     async ({ params, reply }) => (await cached(`analytics:${params.id}`, 60, () => v.analyticsView(params.id))) ?? reply.status(404).send({ error: `No model ${params.id}` }),
   );
   r.get({ url: "/api/positions", tag, summary: "Open positions marked to market", query: PositionsQuery, publicCache: true }, ({ query }) => v.positionsView(query.modelId));
+  r.get({ url: "/api/orders", tag, summary: "Resting limit and stop orders, newest first", query: OrdersQuery, publicCache: true }, ({ query }) => v.ordersView(query));
   r.get({ url: "/api/decisions", tag, summary: "Decisions, newest first, cursor-paginated", query: DecisionsQuery, publicCache: true }, ({ query }) => v.decisionsView(query));
   r.get({ url: "/api/invocations", tag, summary: "Model calls with their tool calls", query: InvocationsQuery, publicCache: true }, ({ query }) => v.invocationsView(query));
   r.get({ url: "/api/invocations/:id", tag, summary: "One model call: prompt, reply, tool calls", publicCache: true, responses: { 404: "Unknown call" } }, async ({ params, reply }) => (await v.invocationByIdView(params.id)) ?? reply.status(404).send({ error: "No such call" }));

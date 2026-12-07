@@ -28,6 +28,7 @@ model AgentModel {
   invocations Invocation[]
   decisions   Decision[]
   snapshots   PortfolioSnapshot[]
+  orders      Order[]
 }
 
 model Instrument {
@@ -209,4 +210,29 @@ model Backtest {
   trades         Json?
 
   @@index([createdAt])
+}
+
+/// A resting entry order (limit or stop) placed by a model. See trading/orders/lifecycle.ts.
+model Order {
+  id           String     @id @default(cuid())
+  modelId      String
+  symbol       String
+  side         String // long | short
+  type         String // limit | stop
+  quantity     Float
+  triggerPrice Float
+  stopLoss     Float
+  takeProfit   Float
+  status       String     @default("pending") // pending | triggered | filled | rejected | cancelled | expired
+  reasoning    String
+  statusReason String?
+  fillPrice    Float?
+  positionId   String?
+  createdAt    DateTime   @default(now())
+  expiresAt    DateTime
+  updatedAt    DateTime   @updatedAt
+  model        AgentModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+
+  @@index([status, symbol])
+  @@index([modelId, createdAt])
 }

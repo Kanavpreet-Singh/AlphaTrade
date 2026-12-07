@@ -14,11 +14,16 @@ export const PositionsQuery = z.object({ modelId: z.string().optional() });
 export const DecisionsQuery = z.object({
   ...page,
   modelId: z.string().optional(),
-  action: z.enum(["open", "close", "hold"]).optional(),
+  action: z.enum(["open", "close", "hold", "order", "cancel"]).optional(),
   risk: z.enum(["approved", "rejected"]).optional(),
   symbol: z.string().optional(),
 });
 export const InvocationsQuery = z.object({ ...page, modelId: z.string().optional() });
+export const OrdersQuery = z.object({
+  modelId: z.string().optional(),
+  status: z.enum(["pending", "triggered", "filled", "rejected", "cancelled", "expired"]).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
 export const ListQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
 export const OptionLeg = z.object({

@@ -39,9 +39,9 @@ Every few minutes while NSE is open (09:15–15:30 IST on trading days), for eac
 
 1. **Data.** Workers refresh quotes and 5-minute bars every minute and daily bars each morning. Indicators (EMA 20, MACD, RSI 14, daily trend) are computed in code, never by the model.
 2. **Prompt.** Every model gets the same system prompt and the same snapshot: watchlist with indicators, Nifty and India VIX, its own account, open positions, risk limits and its last five decisions.
-3. **Decision.** The model replies with a short reason and calls `openPosition`, `closePosition` or `hold` (at most two actions per cycle).
+3. **Decision.** The model replies with a short reason and calls `openPosition`, `closePosition`, `placeOrder` (a limit or stop entry that waits for a price), `cancelOrder` or `hold` (at most two actions per cycle).
 4. **Risk check.** The risk manager checks each order in code. A blocked order goes back to the model with the reason, and it can adjust within the same cycle.
-5. **Fill.** Approved orders fill on the paper account at the latest price. Stop-losses, targets and expiry square-offs are enforced automatically between cycles.
+5. **Fill.** Approved orders fill on the paper account at the latest price, with slippage and statutory charges. Resting limit and stop orders are checked after every price refresh and fill when their trigger is reached. Stop-losses, targets and expiry square-offs are enforced automatically between cycles.
 6. **Record.** Prompt, reply, token usage, cost, tool calls, risk outcomes and fills are stored. An event goes out and open dashboards refresh.
 
 ## Architecture
@@ -125,6 +125,7 @@ backend/
   src/agents/providers/   AgentProvider interface, shared tool loop, Claude / OpenRouter / rule-based, registry
   src/trading/            paper broker, portfolio accounting
   src/trading/risk/       risk engine and its rule classes
+  src/trading/orders/     resting limit and stop orders: lifecycle state machine and order manager
   src/market/             providers (Yahoo, Kite), data orchestration, hours, holidays
   src/lib/                config-free infrastructure: redis, cache, lock, events, logger, metrics, circuit breaker
   prisma/                 schema and migrations
@@ -228,7 +229,7 @@ Each decision lists what was chosen, why, and what it costs.
 
 ### 3. The model decides; code enforces
 
-**Chosen:** models can only act through `openPosition`, `closePosition` and `hold`. Every order passes the risk manager ([`trading/risk.ts`](backend/src/trading/risk.ts)) before reaching the broker, and the rejection reason is returned to the model as the tool result.
+**Chosen:** models can only act through `openPosition`, `closePosition`, `placeOrder`, `cancelOrder` and `hold`. Every order passes the risk manager ([`trading/risk.ts`](backend/src/trading/risk.ts)) before reaching the broker, and the rejection reason is returned to the model as the tool result.
 **Rules:** kill switch; market session and holidays; instrument is tradable and on the watchlist; price is fresh; contract is not expiring within a day; quantity is a positive lot multiple; stop-loss and target are on the correct sides of the price; one position per symbol; at most N open positions; daily loss limit; margin at most X% of equity; enough cash; leverage cap for derivatives.
 **Why:** LLM output is non-deterministic. Limits that matter must be guaranteed by code, and the model learns more from a precise rejection than from silent failure.
 **Design:** each rule is a small class implementing `RiskRule` ([`trading/risk/rules.ts`](backend/src/trading/risk/rules.ts)), and a `RiskEngine` runs them in order and stops at the first rejection (chain of responsibility). The engine is pure and synchronous, so the same instance serves live trading, the backtester and the tests. `engine.with(rule)` and `engine.without(id)` compose variants without touching existing rules; the backtester, for example, drops the live market-session rule. Every rejection carries the id of the rule that fired and is counted in `alphatrade_risk_rejections_total{rule}`.
@@ -240,7 +241,28 @@ Each decision lists what was chosen, why, and what it costs.
 **Why:** one formula covers long and short, cash and derivatives, and makes leverage explicit.
 **Cost:** no intraday margin calls or MTM settlement; a loss larger than the margin floors cash at zero instead of going negative.
 
-### 4a. Realistic fills: slippage and Indian charges
+### 5. Resting orders (limit and stop entries)
+
+**Chosen:** besides market entries, models can place resting entry orders with `placeOrder`, like a broker's limit and good-till-triggered orders:
+- **limit:** enter at a better price than now (a long below the market, a short above it);
+- **stop:** enter on a breakout (a long above the market, a short below it).
+
+The rules are pure functions in [`trading/orders/lifecycle.ts`](backend/src/trading/orders/lifecycle.ts): when an order triggers, where it fills (a limit never fills worse than its limit, so a gap through it fills at the better market price; a stop becomes a market order), and which orders are refused (one that would fill immediately, or whose stop and target are on the wrong side of the trigger). Each order moves through an explicit state machine:
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: placeOrder (risk-checked at the trigger price)
+  pending --> triggered: price reaches trigger
+  pending --> cancelled: cancelOrder
+  pending --> expired: validity runs out
+  triggered --> filled: risk check passes, broker fills
+  triggered --> rejected: risk check fails at trigger time
+```
+
+The `OrderManager` runs after every price refresh. Every transition is a compare-and-set (`UPDATE … WHERE status = <expected>`), a partial unique index allows one working order per model and symbol, and a `CHECK` constraint allows only legal statuses, so any number of workers can process orders and each fills at most once (an integration test runs three processors at once to prove it). A triggered order goes through the full risk engine again, because the account may have changed since it was placed. Fills and rejections appear in the decision feed and Inspector like any other trade, and pending orders are listed in the model's prompt.
+**Cost:** orders trigger on the minute's last price, not on ticks.
+
+### 6. Realistic fills: slippage and Indian charges
 
 **Chosen:** orders don't fill at the bare last price. A pure `ExecutionSimulator` ([`trading/execution/`](backend/src/trading/execution)) combines two pluggable models:
 - **Slippage** (`SlippageModel`): half the typical spread for the asset class, plus square-root market impact, `k · √(order value / daily traded value)`, capped at 50 bps. Buys fill above the reference price and sells below it.
@@ -250,7 +272,7 @@ Entry charges are paid from cash on open; exit charges come out of the proceeds;
 **Why:** a model that trades every five minutes would look far better than it is if trading were free. With friction, over-trading costs what it costs in reality, so the leaderboard rewards decisions that clear transaction costs. The live broker and the backtester use the same simulator, so their results are comparable.
 **Cost:** the rates are a fixed schedule (configuration, not a broker feed), and impact uses the day's volume so far, which overstates impact early in the session.
 
-### 4b. Performance analytics
+### 7. Performance analytics
 
 **Chosen:** a pure `PerformanceAnalyzer` ([`analytics/performance.ts`](backend/src/analytics/performance.ts)) computes everything from an equity curve, the closed trades and a benchmark curve:
 - **Risk-adjusted return:** Sharpe and Sortino on daily returns in excess of a 6.5% risk-free rate (91-day T-bill), annualised over 252 sessions; CAGR; Calmar (CAGR / max drawdown).
@@ -262,7 +284,7 @@ Entry charges are paid from cash on open; exit charges come out of the proceeds;
 Intraday snapshots are collapsed to one close per IST day before computing returns, so the ratios are comparable to published fund statistics. The leaderboard shows Sharpe, Sortino, drawdown, win rate and profit factor; `GET /api/models/:id/analytics` returns the full report plus daily returns.
 **Why:** return alone rewards luck and leverage. Ranking models fairly needs risk-adjusted measures, and the same analyzer scores backtests, so live and simulated results are directly comparable.
 
-### 4c. Backtesting engine
+### 8. Backtesting engine
 
 **Chosen:** an event-driven backtester ([`backtest/`](backend/src/backtest)) that replays stored candles through a `Strategy` and the **same** `RiskEngine`, `ExecutionSimulator` and `PerformanceAnalyzer` as live trading.
 
@@ -289,7 +311,7 @@ flowchart LR
 **Why:** it answers "is this model actually better than a simple rule?" with the same accounting the leaderboard uses, and any strategy can be tested before it competes.
 **Cost:** fills use bar data, not ticks, so intrabar ordering is assumed; daily bars cover about a year and 5-minute bars about ten days (the retention window).
 
-### 4d. Options pricing and strategy builder
+### 9. Options pricing and strategy builder
 
 **Chosen:** one dependency-free module, [`options/analytics.ts`](backend/src/options/analytics.ts), shared verbatim with the frontend (CI fails if the copies differ):
 - **Pricing:** Black-Scholes-Merton with dividend yield; the normal CDF uses the Hart/West double-precision algorithm (error under 1e-14).
@@ -302,7 +324,7 @@ The **Options** page is an interactive builder: pick a preset or edit legs (side
 **Why:** options analytics is where pricing theory, numerical methods and UI meet; sharing one tested module keeps the API, the option chain and the builder consistent.
 **Cost:** Black-Scholes assumes constant volatility (no smile) and European exercise, which matches NSE index options but not every instrument.
 
-### 4e. Screener query language
+### 10. Screener query language
 
 **Chosen:** a small domain-specific language for stock screens, implemented as a classic compiler pipeline in [`screener.ts`](backend/src/screener.ts) (shared verbatim with the frontend):
 
@@ -320,7 +342,7 @@ sector = "Banking" and volatility(20) < 20
 The API (`POST /api/screener`) caches the universe (quotes plus a year of daily bars) in Redis for 60 seconds, so screens cost no database queries after the first. Without a backend the page runs the same code in the browser on sample data.
 **Why:** a query language is more expressive than a form of dropdowns, and a parser with precise errors is what makes it usable.
 
-### 5. Market data behind a provider interface
+### 11. Market data behind a provider interface
 
 **Chosen:** `MarketDataProvider` with two implementations, picked per instrument (`Instrument.dataSource`):
 - **Yahoo Finance** chart endpoint for NSE stocks, ETFs, indices, India VIX and rupee FX. No key, about 15 minutes delayed. One request per symbol returns both the 5-minute bars and the quote. Yahoo's quote endpoint was dropped because its cookie handshake hangs.
@@ -336,12 +358,12 @@ The API (`POST /api/screener`) caches the universe (quotes plus a year of daily 
 
 **Cost:** Yahoo's delay means models trade on 15-minute-old prices. That is fine for a paper competition where every model sees the same delay; a broker feed removes it.
 
-### 6. A stateless API, separate workers
+### 12. A stateless API, separate workers
 
 **Chosen:** one codebase, one image, `ROLE` selects `api`, `worker` or `all`. The API holds no state between requests; anything shared (cache, rate-limit counters, event fan-out) lives in Redis.
 **Why:** read traffic (dashboards) and background work (market data, model calls) scale for different reasons and at different times. Splitting them lets each scale independently, and a slow model provider can never slow page loads.
 
-### 7. Job queues instead of timers
+### 13. Job queues instead of timers
 
 **Chosen:** BullMQ on Redis.
 - **Repeatable jobs:** the schedules (intraday every minute, snapshots every five minutes, daily bars at 08:00 IST, contract sync at 08:30, square-off at 15:15, closing OI at 15:32, retention at 02:00, holiday reload hourly, dispatch every minute) live in Redis. Any number of workers can run, and each tick executes exactly once.
@@ -352,7 +374,7 @@ The API (`POST /api/screener`) caches the universe (quotes plus a year of daily 
 
 **Why not cron or `setInterval`:** both duplicate work when replicated and lose work on restart.
 
-### 8. Correct under concurrency
+### 14. Correct under concurrency
 
 With several workers, three races are possible, and each is closed in the database or in Redis, not in application memory:
 
@@ -362,23 +384,26 @@ With several workers, three races are possible, and each is closed in the databa
 | Two orders spending the same cash | Debit uses `UPDATE … WHERE cash >= margin`; zero rows means rejected. A `CHECK (cash >= 0)` backs it up. |
 | Duplicate open positions | Partial unique index on `(modelId, symbol) WHERE status = 'open'` |
 | Stop-loss and model close on the same position | Close flips `status` only `WHERE status = 'open'`; the loser sees zero rows and stops |
+| Two workers filling the same resting order | Each status change is `UPDATE … WHERE status = <expected>`; only one claims `pending → triggered` |
+| Two working orders in one symbol | Partial unique index on `(modelId, symbol) WHERE status IN ('pending','triggered')` |
+| Duplicate backtest execution | `queued → running` compare-and-set before the run starts |
 | Lost update on cash when closing | Single atomic `UPDATE … SET cash = GREATEST(0, cash + credit)` |
 
 Model calls are bounded (60-second timeout, one retry, four turns), so a cycle always finishes inside its lock and job lock.
 
-### 9. Caching
+### 15. Caching
 
 **Chosen:** Redis read-through cache for the expensive, read-heavy endpoints: leaderboard (15 s), equity curves (30 s), instruments and indices (10 s), candles (30 s intraday, 5 min daily), option chain (15 s). Concurrent misses on one key are collapsed into one computation. Writes that change results (fills, snapshots, settings) invalidate the affected keys. Public GET responses also send `Cache-Control: max-age=5, stale-while-revalidate=30` for CDNs and browsers.
 **Why:** N API replicas cost the database one query per key per TTL instead of N, and dashboards stay fast during a burst.
 **Cost:** data can be up to a TTL old. Live events trigger a refresh, so in practice pages update within seconds of a trade.
 
-### 10. Live updates with SSE
+### 16. Live updates with SSE
 
 **Chosen:** workers publish domain events (decision, position, snapshot, quotes, settings) on one Redis pub/sub channel. Each API instance holds one subscription and fans events out to its connected browsers over Server-Sent Events. The browser debounces events and re-renders the page with `router.refresh()`.
 **Why SSE over WebSockets:** updates only flow server to browser; SSE works over plain HTTP, through proxies and load balancers, and reconnects automatically.
 **Why refresh over pushing data:** the server components stay the single source of rendering truth; events only say "something changed".
 
-### 11. Data retention
+### 17. Data retention
 
 A nightly job keeps tables bounded:
 - **Snapshots** older than 30 days are thinned to one per model per hour.
@@ -387,7 +412,7 @@ A nightly job keeps tables bounded:
 
 Indexes cover every hot query: decisions by model and time, by time, and by symbol and time; snapshots by model and time; positions by model and status; instruments by asset class.
 
-### 12. Security
+### 18. Security
 
 - **Admin routes:** everything that changes state lives under `/api/admin/*` and requires `Authorization: Bearer <ADMIN_TOKEN>`, compared in constant time. In production without a token the admin API is disabled outright.
 - **Token stays on the server:** the browser never sees the token. Admin actions post to the Next.js route `/api/admin/[...path]`, which adds it server-side.
@@ -396,7 +421,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 - **Secrets:** API keys and tokens are redacted from logs.
 - **Protecting the dashboard:** anyone who can open the dashboard can use its admin controls through the proxy. Before exposing it publicly, put it behind authentication (SSO at the load balancer, Cloudflare Access, or basic auth). This is a deliberate split: the API enforces authorisation, and the deployment decides who reaches the dashboard.
 
-### 12a. API design
+### 19. API design
 
 - **Routes as domain plugins:** `routes/system`, `market`, `competition`, `research` and `admin` are separate Fastify plugins; the admin plugin is encapsulated, so its auth and idempotency hooks can't leak onto public routes.
 - **One declaration per route:** routes are registered through a small typed `ApiRouter` ([`api/router.ts`](backend/src/api/router.ts)). Each declares its body and query as zod schemas; the router validates them, gives the handler typed values, and records the route. The **OpenAPI 3.1** document at `/api/openapi.json` is generated from those same schemas with zod's JSON Schema support, so the docs can't drift from validation. Interactive docs are served at **`/api/docs`**.
@@ -404,7 +429,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 - **Request ids:** every response carries `X-Request-Id`. An incoming id (from the gateway or the web server) is reused, so one id follows a request across services, and it is attached to every log line for that request and to 500 responses.
 - **Errors:** one handler maps validation and domain errors to 400s that name the field (or, for screens, the column), and hides internals behind a 500 with the request id.
 
-### 13. Observability
+### 20. Observability
 
 - **Logs:** structured JSON in production (pino), pretty-printed in development. Every log line carries `role` and `component`.
 - **Metrics:** Prometheus at `/metrics` on the API and on `WORKER_METRICS_PORT` for workers. They cover HTTP latency by route and status, agent cycles by model and outcome, cycle duration, tool calls by tool and risk outcome, model spend in USD, job duration by job and status, and market data failures by provider, plus Node runtime metrics.
@@ -412,7 +437,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 - **Probes:** `/api/health` (liveness, process up) and `/api/ready` (readiness: Postgres and Redis reachable).
 - **Business audit trail:** every invocation stores latency, tokens, cost, stop reason and errors, visible in the Inspector.
 
-### 14. Failure handling
+### 21. Failure handling
 
 | Failure | Behaviour |
 |---|---|
@@ -427,12 +452,12 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 | Deploy or scale-down | SIGTERM stops new work, lets running jobs finish (40 s grace in compose), then closes connections |
 | Redis restart | AOF persistence keeps queued jobs and schedules; cache and events are best-effort by design |
 
-### 15. Trading calendar
+### 22. Trading calendar
 
 **Chosen:** an NSE holiday table checked by every session decision, loaded in memory and refreshed hourly. Seeded with the dates that are certain (Christmas 2026; Republic Day and Maharashtra Day 2027). The full yearly list is loaded from the NSE circular through `POST /api/admin/holidays`.
 **Why:** festival holidays follow the lunar calendar, and guessing them would be worse than asking the operator to load the official list once a year. The stale-price guard is a second line of defence if a holiday is missed.
 
-### 16. Frontend
+### 23. Frontend
 
 - **Data loading:** Next.js 16 with Cache Components. Pages fetch on the server inside Suspense boundaries, so the shell streams instantly and data fills in.
 - **Sample fallback:** `lib/api.ts` is the only data layer. It calls the backend when `BACKEND_URL` is set and falls back to seeded sample data otherwise, so the UI is always demoable.
@@ -440,9 +465,10 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 - **3D scene:** vanilla three.js with instanced meshes for the candle skyline and custom shaders for the curtains. It pauses when off-screen or hidden, adapts quality on slow devices, and respects reduced motion.
 - **Charts:** colours come from a validated palette that is checked for colour-blind separation and contrast on the dark surface.
 
-### 17. Testing and CI
+### 24. Testing and CI
 
 - **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), the screener language (precedence, error columns, type errors, three-valued missing data), options pricing (textbook values, put-call parity, Greeks against finite differences, IV round trips, strategy extremes and breakevens), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
+- **Order manager tests:** against real Postgres and Redis: placement and the one-working-order rule, refusal of marketable orders, triggering and limit fill prices, cancel and expiry, and three concurrent processors filling one order exactly once.
 - **API tests:** HTTP-level tests with Fastify's `inject` against real Postgres and Redis cover request ids, the generated OpenAPI document, validation errors, options analysis, screener error columns and idempotency replay/conflict. They skip themselves when Redis isn't reachable.
 - **CI:** GitHub Actions checks that the shared maths files are identical in both apps, and runs type checks, tests against real Postgres and Redis, migrations, and production builds of both apps on every push and pull request.
 
@@ -513,6 +539,7 @@ Public (read-only, cached):
 | `GET /api/models/:id/analytics` | Full performance report: Sharpe, Sortino, Calmar, VaR/CVaR, alpha/beta vs Nifty, drawdowns, trade statistics, daily returns |
 | `GET /api/equity-curves` | Aligned account-value curves plus Nifty buy-and-hold |
 | `GET /api/positions?modelId=` | Open positions marked to market |
+| `GET /api/orders?modelId=&status=` | Resting limit and stop orders, newest first |
 | `GET /api/decisions?modelId=&action=&risk=&symbol=&limit=&before=` | Decisions, newest first, cursor-paginated by `before` (unix seconds) |
 | `GET /api/invocations?modelId=&limit=&before=` | Model calls, with tool calls |
 | `GET /api/invocations/:id` | One model call |
@@ -543,6 +570,7 @@ Admin (`Authorization: Bearer <ADMIN_TOKEN>`): `PUT /api/admin/settings`, `POST 
 | `ToolCall` | Each tool call in an invocation, with risk outcome |
 | `Decision` | The feed: open, close or hold with reasoning and risk outcome |
 | `PortfolioSnapshot` | Equity and cash per model over time (one shared timestamp per snapshot round) |
+| `Order` | Resting limit and stop entry orders with their lifecycle status, fill price and resulting position |
 | `Backtest` | A backtest run: strategy, parameters, range, status, report, curves and trades |
 | `MarketHoliday` | NSE trading holidays |
 | `Settings` | Singleton: risk limits and kill switch |
@@ -560,7 +588,7 @@ Schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma). Constrai
 ## Roadmap
 
 1. **Run Kite end to end:** take a live Kite Connect account through the full path and add tests against recorded responses.
-2. **Order types:** limit and stop-entry orders (slippage and charges are done).
+2. **Order types:** trailing stops and one-cancels-other exits (limit and stop entries, slippage and charges are done).
 3. **Options trading for models:** defined-risk spreads only, with the risk manager computing maximum loss.
 4. **Per-season leaderboards:** reset capital each season and keep past seasons browsable.
 5. **Authentication:** sign-in for the dashboard, with roles: viewer, operator, admin.

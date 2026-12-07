@@ -210,6 +210,31 @@ export async function positionsView(modelId?: string) {
   }));
 }
 
+export async function ordersView(f: { modelId?: string; status?: string; limit: number }) {
+  const rows = await db.order.findMany({
+    where: { ...(f.modelId ? { modelId: f.modelId } : {}), ...(f.status ? { status: f.status } : {}) },
+    orderBy: { createdAt: "desc" },
+    take: f.limit,
+  });
+  return rows.map((o) => ({
+    id: o.id,
+    modelId: o.modelId,
+    symbol: o.symbol,
+    side: o.side,
+    type: o.type,
+    quantity: o.quantity,
+    triggerPrice: o.triggerPrice,
+    stopLoss: o.stopLoss,
+    takeProfit: o.takeProfit,
+    status: o.status,
+    statusReason: o.statusReason ?? undefined,
+    fillPrice: o.fillPrice ?? undefined,
+    reasoning: o.reasoning,
+    createdAt: sec(o.createdAt),
+    expiresAt: sec(o.expiresAt),
+  }));
+}
+
 /** Newest first. Page with `before` = the `at` of the last row you have (cursor pagination). */
 export async function decisionsView(f: { modelId?: string; action?: string; risk?: string; symbol?: string; limit?: number; before?: number }) {
   const rows = await db.decision.findMany({

@@ -52,7 +52,7 @@ test("nudges once when the model answers without calling a tool", async () => {
   const calls: string[] = [];
   await p.decide(req, async (name) => (calls.push(name), holdOutcome()));
   assert.deepEqual(calls, ["hold"]);
-  assert.match(p.sent[1].at(-1)!.text, /Call exactly one of the tools/);
+  assert.match(p.sent[1].at(-1)!.text, /Call one of the tools now/);
 });
 
 test("invalid tool arguments are rejected back to the model without executing", async () => {

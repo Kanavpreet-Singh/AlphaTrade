@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { getDecisions, getEquityCurves, getLeaderboard, getModels, getPositions } from "@/lib/api";
+import { getDecisions, getEquityCurves, getLeaderboard, getModels, getOrders, getPositions } from "@/lib/api";
 import { EquityChart } from "@/components/charts/EquityChart";
 import { CountUp } from "@/components/CountUp";
 import { DecisionFeed } from "@/components/DecisionFeed";
 import { PositionsTable } from "@/components/PositionsTable";
+import { OrdersTable } from "@/components/OrdersTable";
 import { Change, Panel, Stat } from "@/components/ui";
 import { inr, pct } from "@/lib/format";
 
@@ -17,12 +18,13 @@ export async function generateMetadata({ params }: PageProps<"/models/[id]">) {
 
 export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
   const { id } = await params;
-  const [board, curves, models, positions, decisions] = await Promise.all([
+  const [board, curves, models, positions, decisions, orders] = await Promise.all([
     getLeaderboard(),
     getEquityCurves(),
     getModels(),
     getPositions(id),
     getDecisions({ modelId: id }),
+    getOrders({ modelId: id }),
   ]);
   const rank = board.findIndex((b) => b.model.id === id);
   if (rank < 0) notFound();
@@ -77,6 +79,10 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
 
       <Panel title="Open positions" bodyClassName="">
         <PositionsTable positions={positions} models={models} showModel={false} />
+      </Panel>
+
+      <Panel title="Limit and stop orders" bodyClassName="overflow-x-auto">
+        <OrdersTable orders={orders.slice(0, 20)} />
       </Panel>
 
       <Panel
