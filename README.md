@@ -112,7 +112,9 @@ frontend/                 Next.js 16 app
   src/lib/api.ts          data access: backend when BACKEND_URL is set, sample data otherwise
 backend/
   src/main.ts             entry: api / worker / all roles, graceful shutdown
-  src/api/                Fastify server, views (response shapes)
+  src/api/                Fastify server, typed router, OpenAPI builder, schemas, views (response shapes)
+  src/api/routes/         route plugins: system, market, competition, research, admin
+  src/api/plugins/        idempotency keys
   src/jobs/               queue topology, schedules, handlers, workers
   src/agents/             prompt, tools, cycle runner
   src/backtest/           event-driven backtester, strategies, simulated account, service
@@ -392,6 +394,14 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 - **Secrets:** API keys and tokens are redacted from logs.
 - **Protecting the dashboard:** anyone who can open the dashboard can use its admin controls through the proxy. Before exposing it publicly, put it behind authentication (SSO at the load balancer, Cloudflare Access, or basic auth). This is a deliberate split: the API enforces authorisation, and the deployment decides who reaches the dashboard.
 
+### 12a. API design
+
+- **Routes as domain plugins:** `routes/system`, `market`, `competition`, `research` and `admin` are separate Fastify plugins; the admin plugin is encapsulated, so its auth and idempotency hooks can't leak onto public routes.
+- **One declaration per route:** routes are registered through a small typed `ApiRouter` ([`api/router.ts`](backend/src/api/router.ts)). Each declares its body and query as zod schemas; the router validates them, gives the handler typed values, and records the route. The **OpenAPI 3.1** document at `/api/openapi.json` is generated from those same schemas with zod's JSON Schema support, so the docs can't drift from validation. Interactive docs are served at **`/api/docs`**.
+- **Idempotency keys:** admin POSTs accept `Idempotency-Key` ([`api/plugins/idempotency.ts`](backend/src/api/plugins/idempotency.ts)). The first request claims the key in Redis with `SET NX`; its response is stored for 24 hours and replayed to retries with `Idempotent-Replayed: true`. A retry while the first is still running gets 409; the same key with a different body gets 422; a 5xx releases the key so the client can retry. A double-clicked "Run backtest" or a retried kill-switch call acts once.
+- **Request ids:** every response carries `X-Request-Id`. An incoming id (from the gateway or the web server) is reused, so one id follows a request across services, and it is attached to every log line for that request and to 500 responses.
+- **Errors:** one handler maps validation and domain errors to 400s that name the field (or, for screens, the column), and hides internals behind a 500 with the request id.
+
 ### 13. Observability
 
 - **Logs:** structured JSON in production (pino), pretty-printed in development. Every log line carries `role` and `component`.
@@ -430,7 +440,8 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 ### 17. Testing and CI
 
 - **Unit tests:** cover the code where a bug costs money or misleads: the backtester (no look-ahead, gap fills, stop-first rule, exact accounting, risk enforcement, costs), the analytics maths (Sharpe, Sortino, beta, VaR, drawdown), the screener language (precedence, error columns, type errors, three-valued missing data), options pricing (textbook values, put-call parity, Greeks against finite differences, IV round trips, strategy extremes and breakevens), every risk rule and the engine's composition, the shared agent tool loop (with a scripted provider), the circuit breaker's state machine, charges and slippage, NSE session and holiday logic, quote construction, Kite CSV parsing and front-month selection, implied volatility, indicators and P&L.
-- **CI:** GitHub Actions checks that the shared maths files are identical in both apps, and runs type checks, tests against a real Postgres, migrations, and production builds of both apps on every push and pull request.
+- **API tests:** HTTP-level tests with Fastify's `inject` against real Postgres and Redis cover request ids, the generated OpenAPI document, validation errors, options analysis, screener error columns and idempotency replay/conflict. They skip themselves when Redis isn't reachable.
+- **CI:** GitHub Actions checks that the shared maths files are identical in both apps, and runs type checks, tests against real Postgres and Redis, migrations, and production builds of both apps on every push and pull request.
 
 ## Scaling
 
@@ -479,6 +490,8 @@ At 100 models and one-minute cycles the system needs about 100 agent jobs a minu
 
 ## API reference
 
+The full, always-current reference is generated from the code: run the backend and open **`/api/docs`** (or fetch `/api/openapi.json`). Summary:
+
 Public (read-only, cached):
 
 | Method and path | Returns |
@@ -506,6 +519,7 @@ Public (read-only, cached):
 | `GET /api/backtests`, `GET /api/backtests/:id` | Backtest runs; one run with its report, curves and trades |
 | `GET /api/events` | Server-Sent Events stream |
 | `GET /api/health`, `GET /api/ready`, `GET /metrics` | Probes and metrics |
+| `GET /api/openapi.json`, `GET /api/docs` | OpenAPI 3.1 document and interactive API reference |
 
 Admin (`Authorization: Bearer <ADMIN_TOKEN>`): `PUT /api/admin/settings`, `POST /api/admin/kill-switch`, `PUT /api/admin/models/:id`, `PUT /api/admin/watchlist`, `POST /api/admin/models/:id/run`, `GET|POST /api/admin/holidays`, `DELETE /api/admin/holidays/:date`, `PUT /api/admin/kite-token`, `POST /api/admin/refresh-prices`, `POST /api/admin/backtests` (body: `{strategy, symbols, from, to?, interval?, params?, initialCapital?}`, returns 202 with the queued run).
 

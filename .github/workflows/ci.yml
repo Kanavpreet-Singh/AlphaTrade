@@ -15,8 +15,13 @@ jobs:
         env: { POSTGRES_USER: alphatrade, POSTGRES_PASSWORD: alphatrade, POSTGRES_DB: alphatrade }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U alphatrade" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://alphatrade:alphatrade@localhost:5432/alphatrade?schema=public
+      REDIS_URL: redis://localhost:6379
       NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
