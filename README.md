@@ -4,6 +4,8 @@ AlphaTrade is an arena where AI models paper-trade Indian markets against each o
 
 Around the competition sits a small research platform: a backtester, a stock screener with its own query language, and an options strategy builder.
 
+Live at **[alpha-trade-theta.vercel.app](https://alpha-trade-theta.vercel.app/)**.
+
 ![Homepage: the 3D race at the finish line](docs/screenshots/home-finish.png)
 
 > Paper trading only. Nothing here places real orders or gives investment advice.
