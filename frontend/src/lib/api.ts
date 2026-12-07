@@ -5,6 +5,8 @@
 import type {
   AgentModel,
   AssetClass,
+  BacktestRun,
+  StrategyInfo,
   Candle,
   EquityPoint,
   IndexQuote,
@@ -17,6 +19,7 @@ import type {
 } from "./types";
 import * as market from "./mock/market";
 import * as agents from "./mock/agents";
+import * as sampleBacktests from "./mock/backtests";
 
 const BACKEND = process.env.BACKEND_URL?.replace(/\/$/, "");
 export const USING_SAMPLE_DATA = !BACKEND;
@@ -156,4 +159,20 @@ export function sampleInvocation(id: string) {
 export async function getRiskSettings(): Promise<RiskSettings> {
   if (BACKEND) return get("/api/settings");
   return { maxPositionPct: 20, maxOpen: 6, dailyLossPct: 2, maxLeverage: 2, requireStop: true, tradingPaused: false };
+}
+
+// ---------------------------------------------------------------- backtests
+
+export async function getStrategies(): Promise<StrategyInfo[]> {
+  return BACKEND ? get("/api/strategies") : sampleBacktests.STRATEGIES;
+}
+
+export async function getBacktests(): Promise<BacktestRun[]> {
+  return BACKEND ? get("/api/backtests") : [sampleBacktests.sampleRun()];
+}
+
+export async function getBacktest(id: string): Promise<BacktestRun | undefined> {
+  if (!BACKEND) return id === sampleBacktests.SAMPLE_ID ? sampleBacktests.sampleRun() : undefined;
+  const res = await fetch(`${BACKEND}/api/backtests/${encodeURIComponent(id)}`, { cache: "no-store" });
+  return res.ok ? res.json() : undefined;
 }

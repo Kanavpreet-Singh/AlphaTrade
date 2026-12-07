@@ -61,14 +61,17 @@ export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
         <EquityChart points={points} color={model.color} startingCapital={curves.startingCapital} />
       </Panel>
 
-      <div className="stagger grid grid-cols-2 gap-x-6 gap-y-5 rounded-xl border border-hairline bg-surface/80 p-5 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="stagger grid grid-cols-2 gap-x-6 gap-y-5 rounded-xl border border-hairline bg-surface/80 p-5 sm:grid-cols-4 xl:grid-cols-6">
         <Stat label="Cash"><span className="num">{inr(stats.cash, 0)}</span></Stat>
         <Stat label="Realised P&L"><Change value={stats.realisedPnl} kind="inr" /></Stat>
         <Stat label="Unrealised P&L"><Change value={stats.unrealisedPnl} kind="inr" /></Stat>
         <Stat label="Sharpe"><span className="num">{stats.sharpe.toFixed(2)}</span></Stat>
+        {stats.sortino != null && <Stat label="Sortino"><span className="num">{stats.sortino.toFixed(2)}</span></Stat>}
+        {stats.profitFactor !== undefined && <Stat label="Profit factor"><span className="num">{stats.profitFactor == null ? "–" : stats.profitFactor.toFixed(2)}</span></Stat>}
         <Stat label="Max drawdown"><span className="num text-loss">{pct(-stats.maxDrawdownPct)}</span></Stat>
         <Stat label="Win rate"><span className="num">{stats.winRate.toFixed(0)}%</span></Stat>
         <Stat label="Blocked by risk"><span className="num">{blocked}</span></Stat>
+        {stats.chargesPaid != null && <Stat label="Charges paid"><span className="num">{inr(stats.chargesPaid, 0)}</span></Stat>}
         <Stat label="Model cost"><span className="num">{model.kind === "baseline" ? "None" : inr(stats.llmCost, 0)}</span></Stat>
       </div>
 

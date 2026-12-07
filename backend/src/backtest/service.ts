@@ -25,6 +25,9 @@ export const BacktestSpec = z
   .refine((s) => s.from < s.to, { message: "from must be before to", path: ["from"] });
 export type BacktestSpec = z.infer<typeof BacktestSpec>;
 
+const sec = (ms: number) => Math.floor(ms / 1000);
+const toSeconds = (p: { t: number; equity: number }) => ({ t: sec(p.t), equity: p.equity });
+
 export class BacktestValidationError extends Error {
   readonly statusCode = 400;
 }
@@ -97,9 +100,10 @@ export class BacktestService {
             bars: result.bars,
             rejections: result.rejections,
           } as Prisma.InputJsonValue,
-          equityCurve: thin(result.equityCurve),
-          benchmarkCurve: thin(result.benchmarkCurve),
-          trades: result.trades.slice(-2_000) as unknown as Prisma.InputJsonValue,
+          // The API speaks unix seconds (see api/views.ts); the engine works in ms.
+          equityCurve: thin(result.equityCurve).map(toSeconds),
+          benchmarkCurve: thin(result.benchmarkCurve).map(toSeconds),
+          trades: result.trades.slice(-2_000).map((t) => ({ ...t, entryAt: sec(t.entryAt), exitAt: sec(t.exitAt) })),
         },
       });
       log.info({ id, strategy: run.strategy, trades: result.trades.length, ms: Date.now() - t0 }, "backtest done");

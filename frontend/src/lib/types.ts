@@ -82,6 +82,10 @@ export interface ModelStats {
   trades: number;
   openPositions: number;
   llmCost: number; // INR spent on model calls
+  sortino?: number;
+  profitFactor?: number | null;
+  chargesPaid?: number; // statutory + broker charges, INR
+  slippageCost?: number;
 }
 
 export type Side = "long" | "short";
@@ -136,4 +140,77 @@ export interface Invocation {
   prompt: string;
   response: string;
   toolCalls: ToolCall[];
+}
+
+// ---------------------------------------------------------------- backtests
+
+export interface StrategyInfo {
+  id: string;
+  name: string;
+  description: string;
+  defaults: Record<string, number | boolean>;
+}
+
+export interface BacktestSummary {
+  description: string;
+  totalReturnPct: number;
+  cagrPct: number | null;
+  volatilityPct: number;
+  sharpe: number | null;
+  sortino: number | null;
+  calmar: number | null;
+  var95Pct: number | null;
+  cvar95Pct: number | null;
+  beta: number | null;
+  alphaPct: number | null;
+  informationRatio: number | null;
+  maxDrawdownPct: number;
+  longestDrawdownDays: number;
+  trades: number;
+  winRate: number;
+  profitFactor: number | null;
+  expectancy: number;
+  avgWin: number;
+  avgLoss: number;
+  payoffRatio: number | null;
+  avgHoldingHours: number | null;
+  finalEquity: number;
+  totalCharges: number;
+  totalSlippage: number;
+  signals: number;
+  bars: number;
+  rejections: Record<string, number>;
+}
+
+export interface BacktestTrade {
+  symbol: string;
+  side: Side;
+  qty: number;
+  entryAt: number; // unix seconds
+  entryPrice: number;
+  exitAt: number;
+  exitPrice: number;
+  charges: number;
+  slippageCost: number;
+  pnl: number; // net of charges
+  exitReason: string;
+}
+
+export interface BacktestRun {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  strategy: string;
+  params: Record<string, number | boolean>;
+  symbols: string[];
+  interval: "1d" | "5m";
+  from: string; // ISO
+  to: string;
+  initialCapital: number;
+  createdAt: string;
+  durationMs: number | null;
+  error: string | null;
+  summary: BacktestSummary | null;
+  equityCurve?: EquityPoint[];
+  benchmarkCurve?: EquityPoint[];
+  trades?: BacktestTrade[];
 }

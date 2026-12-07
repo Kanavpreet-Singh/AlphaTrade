@@ -9,7 +9,7 @@ import { LIVE_BACKEND } from "@/lib/client-api";
 // when something changes: a decision, a fill, a snapshot or the kill switch.
 // Refreshes are debounced so a burst of events triggers one re-render.
 
-const REFRESH_ON = new Set(["decision", "position", "snapshot", "settings"]);
+const REFRESH_ON = new Set(["decision", "position", "snapshot", "settings", "backtest"]);
 
 export function LiveUpdates() {
   const router = useRouter();
