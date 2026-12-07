@@ -1,0 +1,13 @@
+# Non-secret settings shared by api and worker. Secrets (DATABASE_URL,
+# REDIS_URL, ADMIN_TOKEN, model keys) live in the `alphatrade-secrets` Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alphatrade-config
+data:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  DATABASE_POOL_SIZE: "10"
+  AGENT_CONCURRENCY: "4"
+  RATE_LIMIT_PER_MINUTE: "300"
+  CORS_ORIGINS: https://alphatrade.example.com

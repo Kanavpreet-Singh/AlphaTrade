@@ -130,7 +130,9 @@ backend/
   prisma/                 schema and migrations
   test/                   unit tests (node:test)
 docker-compose.yml        dev infrastructure (Postgres, Redis)
-docker-compose.prod.yml   full stack
+docker-compose.prod.yml   full stack (plus an opt-in observability profile)
+deploy/                   Caddy gateway, Prometheus and alert rules, Grafana dashboard, Kubernetes manifests
+loadtest/                 k6 load test with SLO thresholds
 ```
 
 ## Running it
@@ -406,6 +408,7 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 
 - **Logs:** structured JSON in production (pino), pretty-printed in development. Every log line carries `role` and `component`.
 - **Metrics:** Prometheus at `/metrics` on the API and on `WORKER_METRICS_PORT` for workers. They cover HTTP latency by route and status, agent cycles by model and outcome, cycle duration, tool calls by tool and risk outcome, model spend in USD, job duration by job and status, and market data failures by provider, plus Node runtime metrics.
+- **Dashboards and alerts:** `docker compose -f docker-compose.prod.yml --profile observability up -d` adds Prometheus (port 9090) and Grafana (port 3001) with a provisioned **AlphaTrade** dashboard: replicas up, request rate, latency p50/p95/p99, slowest routes, cycles by outcome, cycle duration, tool calls by risk outcome, risk rejections by rule, circuit-breaker state, job durations, market data failures, event-loop lag and memory. Prometheus discovers every replica through Docker DNS, so scaling needs no config change. [Alert rules](deploy/prometheus/alerts.yml) cover replicas down, 5xx rate over 2%, p95 over 500 ms, a provider circuit open for 5 minutes, failing cycles, failing market data, failing jobs and event-loop lag.
 - **Probes:** `/api/health` (liveness, process up) and `/api/ready` (readiness: Postgres and Redis reachable).
 - **Business audit trail:** every invocation stores latency, tokens, cost, stop reason and errors, visible in the Inspector.
 
@@ -468,6 +471,10 @@ Today's load is tiny: five models every five minutes is one agent job a minute. 
 | Candle (5m) | about 2,700 | capped at 10 days |
 
 At 100 models and one-minute cycles the system needs about 100 agent jobs a minute: 2–4 worker replicas, provider limits raised accordingly, and PgBouncer. No architectural change is needed.
+
+**Kubernetes:** [`deploy/k8s`](deploy/k8s) is a Kustomize base (`kubectl apply -k deploy/k8s`): a migration Job; the API as a Deployment with readiness on `/api/ready`, startup and liveness probes, zero-downtime rolling updates, topology spread across nodes and an HPA on CPU (2–10 replicas, slow scale-down so SSE clients aren't dropped on short dips); workers with an HPA, or optionally **KEDA scaling on BullMQ queue depth** ([`worker-keda.yaml`](deploy/k8s/worker-keda.yaml)), since agent cycles mostly wait on model APIs and CPU understates their load; PodDisruptionBudgets for every tier; non-root, read-only-filesystem containers with all capabilities dropped; and an ingress with proxy buffering off so Server-Sent Events stream immediately.
+
+**Load testing:** [`loadtest/api.js`](loadtest/api.js) is a k6 script with three concurrent scenarios: up to 200 virtual users browsing dashboards, a constant 20 screener queries per second, and 100 open SSE connections. Its thresholds are the service-level objectives (dashboard p95 under 300 ms and p99 under 800 ms, leaderboard p95 under 200 ms, screener p95 under 500 ms, under 1% errors), so `k6 run` fails when one is missed.
 
 **Steps, in order, as load grows**
 1. Scale `api` and `worker` replicas (`--scale` or orchestrator autoscaling on CPU and queue depth).

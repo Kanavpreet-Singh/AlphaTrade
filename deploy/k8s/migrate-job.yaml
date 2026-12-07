@@ -1,0 +1,21 @@
+# Applies pending migrations. Run before rolling out api and worker:
+#   kubectl -n alphatrade delete job alphatrade-migrate --ignore-not-found && kubectl apply -k deploy/k8s
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: alphatrade-migrate
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: alphatrade-backend
+          command: ["npx", "prisma", "migrate", "deploy"]
+          envFrom:
+            - secretRef: { name: alphatrade-secrets }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }

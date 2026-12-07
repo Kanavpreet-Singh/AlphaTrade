@@ -1,0 +1,29 @@
+# Scale workers on work waiting, not CPU: agent cycles spend most of their time
+# waiting on model APIs, so CPU understates load. BullMQ keeps waiting jobs in
+# the Redis list `<prefix>:<queue>:wait`; KEDA's Redis scaler reads its length.
+# Use instead of the worker HPA in worker.yaml (delete that HPA when enabling this).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+spec:
+  scaleTargetRef: { name: worker }
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  cooldownPeriod: 300
+  triggers:
+    - type: redis
+      metadata:
+        address: redis.alphatrade.svc.cluster.local:6379 # your Redis host:port
+        listName: alphatrade:agents-anthropic:wait
+        listLength: "4"
+    - type: redis
+      metadata:
+        address: redis.alphatrade.svc.cluster.local:6379 # your Redis host:port
+        listName: alphatrade:agents-openrouter:wait
+        listLength: "4"
+    - type: redis
+      metadata:
+        address: redis.alphatrade.svc.cluster.local:6379 # your Redis host:port
+        listName: alphatrade:backtests:wait
+        listLength: "2"

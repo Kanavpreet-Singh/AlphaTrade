@@ -1,0 +1,23 @@
+# kubectl apply -k deploy/k8s
+# Set the image names below (or `kustomize edit set image ...` in CI) and
+# create the secret from secret.example.yaml first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: alphatrade
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - worker.yaml
+  - web.yaml
+  - ingress.yaml
+  # Optional: scale workers on queue depth (needs KEDA installed in the cluster).
+  # - worker-keda.yaml
+images:
+  - name: alphatrade-backend
+    newName: ghcr.io/your-org/alphatrade-backend
+    newTag: latest
+  - name: alphatrade-web
+    newName: ghcr.io/your-org/alphatrade-web
+    newTag: latest

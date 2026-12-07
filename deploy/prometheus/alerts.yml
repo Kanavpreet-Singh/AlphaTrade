@@ -1,0 +1,63 @@
+groups:
+  - name: alphatrade
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} replica {{ $labels.instance }} is down"
+
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(alphatrade_http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(alphatrade_http_request_duration_seconds_count[5m])), 1e-9) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2% of API requests are failing"
+
+      - alert: ApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(alphatrade_http_request_duration_seconds_bucket{route!="/api/events"}[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "API p95 latency above 500 ms"
+
+      - alert: ModelProviderCircuitOpen
+        expr: max by (breaker) (alphatrade_circuit_state) == 2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Circuit {{ $labels.breaker }} has been open for 5 minutes"
+
+      - alert: AgentCyclesFailing
+        expr: |
+          sum by (model) (rate(alphatrade_agent_cycles_total{outcome="error"}[30m]))
+            / clamp_min(sum by (model) (rate(alphatrade_agent_cycles_total[30m])), 1e-9) > 0.5
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Most decision cycles for {{ $labels.model }} are failing"
+
+      - alert: MarketDataFailing
+        expr: sum by (provider) (rate(alphatrade_market_data_failures_total[10m])) > 0.2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Market data provider {{ $labels.provider }} keeps failing"
+
+      - alert: BackgroundJobsFailing
+        expr: sum by (job) (rate(alphatrade_job_duration_seconds_count{status="error"}[15m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Background job {{ $labels.job }} has been failing for 15 minutes"
+
+      - alert: EventLoopLag
+        expr: max(alphatrade_nodejs_eventloop_lag_p99_seconds) > 0.2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Event loop p99 lag above 200 ms on {{ $labels.instance }}"
