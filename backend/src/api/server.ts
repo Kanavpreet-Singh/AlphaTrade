@@ -118,6 +118,10 @@ export async function buildServer() {
   app.get("/api/models", pub, () => v.modelsView());
   app.get("/api/leaderboard", pub, () => cached("leaderboard", 15, v.leaderboardView));
   app.get("/api/equity-curves", pub, () => cached("equity-curves", 30, () => v.equityCurvesView()));
+  app.get<{ Params: { id: string } }>("/api/models/:id/analytics", pub, async (req, reply) => {
+    const r = await cached(`analytics:${req.params.id}`, 60, () => v.analyticsView(req.params.id));
+    return r ?? reply.status(404).send({ error: `No model ${req.params.id}` });
+  });
   app.get<{ Querystring: { modelId?: string } }>("/api/positions", pub, (req) => v.positionsView(req.query.modelId));
 
   const page = z.object({ limit: z.coerce.number().int().min(1).max(500).optional(), before: z.coerce.number().int().optional() });

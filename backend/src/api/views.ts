@@ -6,6 +6,7 @@ import { db } from "../db";
 import { usdInr } from "../market/data";
 import { BENCHMARK } from "../market/universe";
 import { providerAvailable } from "../agents/runner";
+import { PerformanceAnalyzer } from "../analytics/performance";
 import { accountState } from "../trading/portfolio";
 
 const sec = (d: Date) => Math.floor(d.getTime() / 1000);
@@ -66,30 +67,29 @@ export async function modelsView() {
   }));
 }
 
-export async function statsView(modelId: string) {
+const analyzer = new PerformanceAnalyzer();
+
+/** Equity curve (snapshots plus the live mark) and closed trades for one competitor. */
+async function performanceInputs(modelId: string) {
   const acct = await accountState(modelId);
   const snaps = await db.portfolioSnapshot.findMany({ where: { modelId }, orderBy: { at: "asc" }, select: { at: true, equity: true } });
-  const series = [...snaps.map((s) => s.equity), acct.equity];
+  const closed = await db.position.findMany({ where: { modelId, status: "closed" }, select: { pnl: true, openedAt: true, closedAt: true } });
+  return {
+    acct,
+    curve: [...snaps, { at: new Date(), equity: acct.equity }],
+    trades: closed.map((p) => ({ pnl: p.pnl ?? 0, openedAt: p.openedAt, closedAt: p.closedAt ?? undefined })),
+  };
+}
 
-  let peak = acct.model.startingCapital;
-  let maxDd = 0;
-  for (const v of series) {
-    peak = Math.max(peak, v);
-    maxDd = Math.max(maxDd, (peak - v) / peak);
-  }
-
-  // Daily returns from the last snapshot of each IST day.
-  const byDay = new Map<string, number>();
-  for (const s of snaps) byDay.set(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(s.at), s.equity);
-  const daily = [...byDay.values()];
-  const rets = daily.slice(1).map((v, i) => v / daily[i] - 1);
-  const mean = rets.reduce((a, b) => a + b, 0) / (rets.length || 1);
-  const sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length || 1));
-
-  const closed = await db.position.findMany({ where: { modelId, status: "closed" }, select: { pnl: true } });
+export async function statsView(modelId: string) {
+  const { acct, curve, trades } = await performanceInputs(modelId);
+  const start = acct.model.startingCapital;
+  const risk = analyzer.riskStats(curve, [], start);
+  const dd = analyzer.drawdowns(curve, start);
+  const ts = analyzer.tradeStats(trades);
+  const realised = trades.reduce((a, t) => a + t.pnl, 0);
   const friction = await db.position.aggregate({ where: { modelId }, _sum: { entryFees: true, exitFees: true, slippageCost: true } });
-  const realised = closed.reduce((a, p) => a + (p.pnl ?? 0), 0);
-  const trades = await db.decision.count({ where: { modelId, action: { in: ["open", "close"] }, risk: "approved" } });
+  const tradeCount = await db.decision.count({ where: { modelId, action: { in: ["open", "close"] }, risk: "approved" } });
   const cost = await db.invocation.aggregate({ where: { modelId }, _sum: { costUsd: true } });
   const rate = await usdInr();
 
@@ -101,16 +101,35 @@ export async function statsView(modelId: string) {
     todayPct: acct.todayPct,
     realisedPnl: realised,
     unrealisedPnl: acct.unrealised,
-    sharpe: rets.length >= 2 && sd > 0 ? (mean / sd) * Math.sqrt(252) : 0,
-    maxDrawdownPct: maxDd * 100,
-    winRate: closed.length ? (closed.filter((p) => (p.pnl ?? 0) > 0).length / closed.length) * 100 : 0,
-    trades,
+    sharpe: risk.sharpe ?? 0,
+    sortino: risk.sortino ?? 0,
+    maxDrawdownPct: dd.maxDrawdownPct,
+    winRate: ts.winRate,
+    profitFactor: ts.profitFactor,
+    trades: tradeCount,
     openPositions: acct.positions.length,
     llmCost: (cost._sum.costUsd ?? 0) * rate,
     /** Statutory and broker charges paid, entry + exit. */
     chargesPaid: (friction._sum.entryFees ?? 0) + (friction._sum.exitFees ?? 0),
     slippageCost: friction._sum.slippageCost ?? 0,
   };
+}
+
+/** Full performance report for one competitor, benchmarked against Nifty 50. */
+export async function analyticsView(modelId: string) {
+  const model = await db.agentModel.findUnique({ where: { id: modelId }, select: { id: true } });
+  if (!model) return null;
+  const { acct, curve, trades } = await performanceInputs(modelId);
+  const from = curve[0]?.at ?? new Date();
+  const bars = await db.candle.findMany({
+    where: { symbol: BENCHMARK, interval: "1d", time: { gte: new Date(from.getTime() - 5 * 86_400_000) } },
+    orderBy: { time: "asc" },
+    select: { time: true, close: true },
+  });
+  const report = analyzer.report({ curve, trades, benchmark: bars.map((b) => ({ at: b.time, equity: b.close })), startingEquity: acct.model.startingCapital });
+  const daily = analyzer.dailyCloses(curve);
+  const dailyReturns = daily.slice(1).map((d, i) => ({ day: d.day, returnPct: (d.equity / daily[i].equity - 1) * 100 }));
+  return { modelId, benchmark: BENCHMARK, riskFreeRatePct: 6.5, ...report, dailyReturns };
 }
 
 export async function leaderboardView() {

@@ -239,6 +239,18 @@ Entry charges are paid from cash on open; exit charges come out of the proceeds;
 **Why:** a model that trades every five minutes would look far better than it is if trading were free. With friction, over-trading costs what it costs in reality, so the leaderboard rewards decisions that clear transaction costs. The live broker and the backtester use the same simulator, so their results are comparable.
 **Cost:** the rates are a fixed schedule (configuration, not a broker feed), and impact uses the day's volume so far, which overstates impact early in the session.
 
+### 4b. Performance analytics
+
+**Chosen:** a pure `PerformanceAnalyzer` ([`analytics/performance.ts`](backend/src/analytics/performance.ts)) computes everything from an equity curve, the closed trades and a benchmark curve:
+- **Risk-adjusted return:** Sharpe and Sortino on daily returns in excess of a 6.5% risk-free rate (91-day T-bill), annualised over 252 sessions; CAGR; Calmar (CAGR / max drawdown).
+- **Drawdown:** maximum depth, longest time under water, current drawdown. Starting capital counts as the first peak.
+- **Tail risk:** one-day historical VaR and expected shortfall (CVaR) at 95%.
+- **Against Nifty 50:** beta, annualised Jensen's alpha and information ratio, on the days both series have.
+- **Trades:** win rate, profit factor, expectancy, average win and loss, payoff ratio, largest win and loss, average holding time.
+
+Intraday snapshots are collapsed to one close per IST day before computing returns, so the ratios are comparable to published fund statistics. The leaderboard shows Sharpe, Sortino, drawdown, win rate and profit factor; `GET /api/models/:id/analytics` returns the full report plus daily returns.
+**Why:** return alone rewards luck and leverage. Ranking models fairly needs risk-adjusted measures, and the same analyzer scores backtests, so live and simulated results are directly comparable.
+
 ### 5. Market data behind a provider interface
 
 **Chosen:** `MarketDataProvider` with two implementations, picked per instrument (`Instrument.dataSource`):
@@ -413,6 +425,7 @@ Public (read-only, cached):
 | `GET /api/option-chain` | Nifty option chain (404 without Kite) |
 | `GET /api/models` | Competitors, with whether their API key is configured |
 | `GET /api/leaderboard` | Models with stats, ranked by return |
+| `GET /api/models/:id/analytics` | Full performance report: Sharpe, Sortino, Calmar, VaR/CVaR, alpha/beta vs Nifty, drawdowns, trade statistics, daily returns |
 | `GET /api/equity-curves` | Aligned account-value curves plus Nifty buy-and-hold |
 | `GET /api/positions?modelId=` | Open positions marked to market |
 | `GET /api/decisions?modelId=&action=&risk=&symbol=&limit=&before=` | Decisions, newest first, cursor-paginated by `before` (unix seconds) |
