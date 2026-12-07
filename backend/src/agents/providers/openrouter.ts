@@ -1,87 +1,94 @@
-import { config } from "../../config";
 import { TOOL_DEFS } from "../tools";
-import type { AgentTurnResult, ToolExecutor } from "./types";
+import { ToolCallingProvider, type ModelTurn, type ToolResult } from "./tool-calling";
 
-// DeepSeek, Qwen and Gemini through OpenRouter's chat completions API, with the
-// same tools and loop shape as the Claude adapter.
+// DeepSeek, Qwen and Gemini through OpenRouter's OpenAI-compatible chat
+// completions API, run through the same loop as Claude.
 
-const URL = "https://openrouter.ai/api/v1/chat/completions";
-const MAX_TURNS = 4;
-
-type Msg =
+type WireToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+type Message =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "assistant"; content: string | null; tool_calls?: WireToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
-type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 
-const tools = TOOL_DEFS.map((t) => ({
-  type: "function" as const,
-  function: { name: t.name, description: t.description, parameters: t.schema },
-}));
+type CompletionResponse = {
+  choices?: { finish_reason?: string; message: { content: string | null; tool_calls?: WireToolCall[] } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  error?: { message: string };
+};
 
-export const openrouterAvailable = () => Boolean(config.openrouterKey);
+export class OpenRouterError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "OpenRouterError";
+  }
+}
 
-export async function runOpenRouter(modelId: string, system: string, user: string, execute: ToolExecutor): Promise<AgentTurnResult> {
-  if (!config.openrouterKey) throw new Error("OPENROUTER_API_KEY is not set.");
-  const messages: Msg[] = [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
-  const usage = { input: 0, output: 0, cost: 0 };
-  const texts: string[] = [];
-  let stopReason: string | undefined;
-  let calledTool = false;
+export class OpenRouterProvider extends ToolCallingProvider<Message> {
+  readonly id = "openrouter" as const;
+  private static readonly URL = "https://openrouter.ai/api/v1/chat/completions";
+  private readonly tools = TOOL_DEFS.map((t) => ({
+    type: "function" as const,
+    function: { name: t.name, description: t.description, parameters: t.schema },
+  }));
 
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
-    const res = await fetch(URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.openrouterKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "AlphaTrade",
-      },
-      body: JSON.stringify({ model: modelId, messages, tools, tool_choice: "auto", usage: { include: true } }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const body = (await res.json()) as {
-      choices?: { finish_reason?: string; message: { content: string | null; tool_calls?: ToolCall[] } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-      error?: { message: string };
-    };
-    if (body.error) throw new Error(`OpenRouter: ${body.error.message}`);
-    const choice = body.choices?.[0];
-    if (!choice) throw new Error("OpenRouter returned no choices.");
-
-    usage.input += body.usage?.prompt_tokens ?? 0;
-    usage.output += body.usage?.completion_tokens ?? 0;
-    usage.cost += body.usage?.cost ?? 0;
-    stopReason = choice.finish_reason;
-    if (choice.message.content?.trim()) texts.push(choice.message.content.trim());
-
-    const calls = choice.message.tool_calls ?? [];
-    if (calls.length === 0) {
-      if (calledTool) break;
-      messages.push({ role: "assistant", content: choice.message.content ?? "" });
-      messages.push({ role: "user", content: "Call exactly one of the tools now: openPosition, closePosition or hold." });
-      continue;
-    }
-
-    calledTool = true;
-    messages.push({ role: "assistant", content: choice.message.content, tool_calls: calls });
-    for (const c of calls) {
-      let input: unknown;
-      try {
-        input = JSON.parse(c.function.arguments || "{}");
-      } catch {
-        messages.push({ role: "tool", tool_call_id: c.id, content: "Rejected: arguments were not valid JSON." });
-        continue;
-      }
-      const out = await execute(c.function.name, input);
-      messages.push({ role: "tool", tool_call_id: c.id, content: out.result });
-    }
-    if (choice.finish_reason !== "tool_calls") break;
+  constructor(private readonly apiKey: string, private readonly fetchImpl: typeof fetch = fetch) {
+    super();
   }
 
-  return { text: texts.join("\n\n"), inputTokens: usage.input, outputTokens: usage.output, costUsd: usage.cost, stopReason };
+  isAvailable() {
+    return Boolean(this.apiKey);
+  }
+
+  protected initialMessages(system: string, user: string): Message[] {
+    return [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ];
+  }
+
+  protected userText(text: string): Message {
+    return { role: "user", content: text };
+  }
+
+  protected toolResultMessages(results: ToolResult[]): Message[] {
+    return results.map((r) => ({ role: "tool" as const, tool_call_id: r.call.id, content: r.content }));
+  }
+
+  protected isProviderFailure(err: unknown) {
+    if (!(err instanceof OpenRouterError)) return true; // network errors, timeouts
+    return err.status === 429 || err.status >= 500;
+  }
+
+  protected async complete(apiModel: string, _system: string, messages: Message[]): Promise<ModelTurn<Message>> {
+    const res = await this.fetchImpl(OpenRouterProvider.URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", "X-Title": "AlphaTrade" },
+      body: JSON.stringify({ model: apiModel, messages, tools: this.tools, tool_choice: "auto", usage: { include: true } }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) throw new OpenRouterError(res.status, `OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const body = (await res.json()) as CompletionResponse;
+    if (body.error) throw new OpenRouterError(502, `OpenRouter: ${body.error.message}`);
+    const choice = body.choices?.[0];
+    if (!choice) throw new OpenRouterError(502, "OpenRouter returned no choices.");
+
+    const calls = choice.message.tool_calls ?? [];
+    return {
+      assistant: calls.length
+        ? { role: "assistant", content: choice.message.content, tool_calls: calls }
+        : { role: "assistant", content: choice.message.content ?? "" },
+      text: choice.message.content ?? "",
+      toolCalls: calls.map((c) => {
+        try {
+          return { id: c.id, name: c.function.name, input: JSON.parse(c.function.arguments || "{}") };
+        } catch {
+          return { id: c.id, name: c.function.name, input: undefined, parseError: "arguments were not valid JSON." };
+        }
+      }),
+      usage: { input: body.usage?.prompt_tokens ?? 0, output: body.usage?.completion_tokens ?? 0, costUsd: body.usage?.cost ?? 0 },
+      stopReason: choice.finish_reason,
+      halt: false,
+      awaitingToolResults: choice.finish_reason === "tool_calls",
+    };
+  }
 }

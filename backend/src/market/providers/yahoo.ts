@@ -1,3 +1,5 @@
+import { CircuitBreaker } from "../../lib/circuit-breaker";
+import { reportCircuitState } from "../../lib/metrics";
 import { mapPool } from "../../lib/pool";
 import type { FetchedCandle, FetchedQuote, IntradayResult, MarketDataProvider } from "./types";
 
@@ -27,10 +29,29 @@ type Chart = {
 const CONCURRENCY = 6; // Yahoo throttles bursts; 6 parallel requests is comfortably under that.
 const istDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
 
-async function chart(symbol: string, interval: "5m" | "1d", range: string) {
+class YahooHttpError extends Error {
+  constructor(readonly status: number, symbol: string) {
+    super(`Yahoo ${status} for ${symbol}`);
+  }
+}
+
+// A Yahoo outage would otherwise cost a 15 s timeout per symbol per refresh.
+// Only outage-like errors open the circuit; a symbol with no data does not.
+const breaker = new CircuitBreaker("market:yahoo", {
+  failureThreshold: 10,
+  resetTimeoutMs: 60_000,
+  isFailure: (e) => !(e instanceof YahooHttpError) || e.status === 429 || e.status >= 500,
+  onStateChange: reportCircuitState,
+});
+
+function chart(symbol: string, interval: "5m" | "1d", range: string) {
+  return breaker.exec(() => fetchChart(symbol, interval, range));
+}
+
+async function fetchChart(symbol: string, interval: "5m" | "1d", range: string) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AlphaTrade/1.0)" }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`Yahoo ${res.status} for ${symbol}`);
+  if (!res.ok) throw new YahooHttpError(res.status, symbol);
   const body = (await res.json()) as Chart;
   const r = body.chart.result?.[0];
   if (!r) throw new Error(body.chart.error?.description ?? `No data for ${symbol}`);

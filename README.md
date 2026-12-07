@@ -113,10 +113,12 @@ backend/
   src/main.ts             entry: api / worker / all roles, graceful shutdown
   src/api/                Fastify server, views (response shapes)
   src/jobs/               queue topology, schedules, handlers, workers
-  src/agents/             prompt, tools, Claude and OpenRouter adapters, baseline, runner
-  src/trading/            risk manager, paper broker, portfolio accounting
+  src/agents/             prompt, tools, cycle runner
+  src/agents/providers/   AgentProvider interface, shared tool loop, Claude / OpenRouter / rule-based, registry
+  src/trading/            paper broker, portfolio accounting
+  src/trading/risk/       risk engine and its rule classes
   src/market/             providers (Yahoo, Kite), data orchestration, hours, holidays
-  src/lib/                config-free infrastructure: redis, cache, lock, events, logger, metrics
+  src/lib/                config-free infrastructure: redis, cache, lock, events, logger, metrics, circuit breaker
   prisma/                 schema and migrations
   test/                   unit tests (node:test)
 docker-compose.yml        dev infrastructure (Postgres, Redis)
@@ -210,6 +212,7 @@ Each decision lists what was chosen, why, and what it costs.
 **Chosen:** each provider adapter runs the same manual tool loop with the same system prompt, the same three tools, the same risk manager and the same limits (four model turns, two actions per cycle). Claude is called through the official Anthropic SDK; DeepSeek, Qwen and Gemini through OpenRouter's chat completions API.
 **Why:** a leaderboard is only meaningful if the only variable is the model. A hosted agent framework for one provider would give that model a different harness from the others.
 **Details:** Claude runs with adaptive thinking at medium effort, `strict` tool schemas, prompt caching on the fixed system prompt and tools, and server-side refusal fallback (`fallbacks: "default"`) so a declined request is retried on Anthropic's recommended fallback model instead of losing the cycle. Model ids are configuration, not code.
+**Design:** every competitor implements one interface, `AgentProvider.decide(request, execute)`. The tool loop (turn limit, one nudge when no tool is called, tool execution, usage accounting) is written once in the abstract `ToolCallingProvider` ([`agents/providers/tool-calling.ts`](backend/src/agents/providers/tool-calling.ts)); `ClaudeProvider` and `OpenRouterProvider` only translate their wire format to normalised turns (template method). The rule-based baseline is a `RuleBasedProvider` behind the same interface. A `ProviderRegistry` maps a competitor's provider id to its implementation, so the cycle runner, queues and metrics contain no provider-specific code, and a new provider is one class plus one `register()` call.
 **Cost:** provider-specific features beyond tool calling are not used.
 
 ### 3. The model decides; code enforces
@@ -314,6 +317,8 @@ Indexes cover every hot query: decisions by model and time, by time, and by symb
 | Failure | Behaviour |
 |---|---|
 | Model API error or timeout | Cycle is recorded with the error; no position change; next slot runs normally |
+| Model provider down | After 3 consecutive outage-type failures (network, 429, 5xx) the provider's circuit opens: cycles fail fast for 2 minutes instead of waiting on timeouts, then one trial call decides whether to close it. State is exported as `alphatrade_circuit_state` |
+| Yahoo Finance down | Same circuit breaker on the feed (10 failures, 60 s cool-down). Per-symbol "no data" errors don't count |
 | Model doesn't call a tool | One nudge; if it still doesn't, the cycle is logged as a hold with its text |
 | Model sends invalid tool input | Rejected with the validation message, which is returned to the model |
 | Market data provider fails for some symbols | Others still update; failures are logged and counted; stale prices block orders |

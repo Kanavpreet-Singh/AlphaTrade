@@ -3,6 +3,7 @@ import { ema } from "../indicators";
 import { getCandles } from "../market/data";
 import { accountState } from "../trading/portfolio";
 import type { ToolExecutor } from "./providers/types";
+import type { ToolOutcome } from "./tools";
 
 // Rule-based benchmark: EMA 20/50 crossover on 5-minute bars, long only.
 // Exit on the reverse cross; size 10% of equity; 2% stop, 4% target.
@@ -10,7 +11,7 @@ import type { ToolExecutor } from "./providers/types";
 export const BASELINE_RULES =
   "Rule-based baseline: for each watchlist stock and ETF, go long when EMA 20 crosses above EMA 50 on 5-minute bars, close on the reverse cross. Size 10% of equity, stop 2% below entry, target 4% above. At most one action per cycle.";
 
-export async function runBaseline(modelId: string, execute: ToolExecutor) {
+export async function runBaseline(modelId: string, execute: ToolExecutor): Promise<ToolOutcome[]> {
   const acct = await accountState(modelId);
   const held = new Set(acct.positions.map((p) => p.symbol));
   const watch = await db.instrument.findMany({

@@ -1,4 +1,5 @@
 import { Queue } from "bullmq";
+import type { ProviderId } from "../agents/providers/types";
 import { bullConnection } from "../lib/redis";
 import { dailyBarsStale } from "../market/data";
 
@@ -22,7 +23,9 @@ export const QUEUE = {
   agents: (provider: string) => `agents-${provider}`,
 } as const;
 
-export const PROVIDERS = ["anthropic", "openrouter", "baseline"] as const;
+
+// One agents queue per provider (see AgentProvider).
+export const PROVIDERS: readonly ProviderId[] = ["anthropic", "openrouter", "baseline"];
 
 const queues = new Map<string, Queue>();
 

@@ -65,3 +65,14 @@ export const riskRejections = new client.Counter({
   labelNames: ["rule"],
   registers: [registry],
 });
+
+export const circuitState = new client.Gauge({
+  name: "alphatrade_circuit_state",
+  help: "Circuit breaker state: 0 closed, 1 half-open, 2 open",
+  labelNames: ["breaker"],
+  registers: [registry],
+});
+
+const STATE_VALUE = { closed: 0, "half-open": 1, open: 2 } as const;
+/** Pass as `onStateChange` to a CircuitBreaker to export its state. */
+export const reportCircuitState = (name: string, state: keyof typeof STATE_VALUE) => circuitState.set({ breaker: name }, STATE_VALUE[state]);
