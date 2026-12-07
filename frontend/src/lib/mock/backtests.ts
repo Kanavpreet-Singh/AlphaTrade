@@ -15,65 +15,103 @@ export const STRATEGIES: StrategyInfo[] = [
   { id: "buy-and-hold", name: "Buy and hold", description: "Buy every instrument once in equal weight and hold.", defaults: { sizePct: 95 } },
 ];
 
-export function sampleRun(): BacktestRun {
-  const candles = dailyCandles("RELIANCE");
-  const closes = candles.map((c) => c.close);
-  const fast = ema(closes, 20);
-  const slow = ema(closes, 50);
+const SYMBOLS = ["RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN"];
+const COST = 0.00075; // per side: charges plus slippage
+
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+const sd = (xs: number[]) => Math.sqrt(xs.reduce((a, x) => a + (x - mean(xs)) ** 2, 0) / Math.max(1, xs.length - 1));
+
+export function sampleRun(fast = 12, slow = 26): BacktestRun {
   const capital = 1_000_000;
+  const series = SYMBOLS.map((symbol) => {
+    const candles = dailyCandles(symbol);
+    const closes = candles.map((c) => c.close);
+    return { symbol, candles, f: ema(closes, fast), s: ema(closes, slow) };
+  });
+  const n = Math.min(...series.map((x) => x.candles.length));
   let cash = capital;
-  let held: { qty: number; price: number; at: number } | null = null;
+  const held = new Map<string, { qty: number; price: number; at: number }>();
   const trades: BacktestTrade[] = [];
   const curve: EquityPoint[] = [];
-  for (let i = 1; i < candles.length; i++) {
-    const c = candles[i];
-    const [f0, s0, f1, s1] = [fast[i - 1], slow[i - 1], fast[i], slow[i]];
-    if (f0 != null && s0 != null && f1 != null && s1 != null) {
-      if (!held && f0 <= s0 && f1 > s1) {
-        const qty = Math.floor((cash * 0.5) / c.close);
-        cash -= qty * c.close * 1.00075;
-        held = { qty, price: c.close, at: c.time };
-      } else if (held && f0 >= s0 && f1 < s1) {
-        cash += held.qty * c.close * 0.99925;
-        const charges = held.qty * (held.price + c.close) * 0.00075;
-        trades.push({ symbol: "RELIANCE", side: "long", qty: held.qty, entryAt: held.at, entryPrice: held.price, exitAt: c.time, exitPrice: c.close, charges, slippageCost: 0, pnl: (c.close - held.price) * held.qty - charges, exitReason: "Closed by strategy" });
-        held = null;
+
+  for (let i = 1; i < n; i++) {
+    for (const { symbol, candles, f, s } of series) {
+      const c = candles[i];
+      const [f0, s0, f1, s1] = [f[i - 1], s[i - 1], f[i], s[i]];
+      if (f0 == null || s0 == null || f1 == null || s1 == null) continue;
+      const pos = held.get(symbol);
+      if (!pos && f0 <= s0 && f1 > s1) {
+        const qty = Math.floor((capital * 0.15) / c.close);
+        if (qty * c.close * (1 + COST) > cash) continue;
+        cash -= qty * c.close * (1 + COST);
+        held.set(symbol, { qty, price: c.close, at: c.time });
+      } else if (pos && f0 >= s0 && f1 < s1) {
+        cash += pos.qty * c.close * (1 - COST);
+        const charges = pos.qty * (pos.price + c.close) * COST;
+        trades.push({ symbol, side: "long", qty: pos.qty, entryAt: pos.at, entryPrice: pos.price, exitAt: c.time, exitPrice: c.close, charges, slippageCost: charges * 0.3, pnl: (c.close - pos.price) * pos.qty - charges, exitReason: "Reverse crossover" });
+        held.delete(symbol);
       }
     }
-    curve.push({ t: c.time, equity: cash + (held ? held.qty * c.close : 0) });
+    const marked = [...held].reduce((a, [sym, p]) => a + p.qty * series.find((x) => x.symbol === sym)!.candles[i].close, 0);
+    curve.push({ t: series[0].candles[i].time, equity: cash + marked });
   }
-  const final = curve.at(-1)?.equity ?? capital;
-  const base = candles[1]?.close ?? 1;
-  const wins = trades.filter((t) => t.pnl > 0);
+  // Close what is still open at the last bar.
+  for (const [symbol, pos] of held) {
+    const c = series.find((x) => x.symbol === symbol)!.candles[n - 1];
+    cash += pos.qty * c.close * (1 - COST);
+    const charges = pos.qty * (pos.price + c.close) * COST;
+    trades.push({ symbol, side: "long", qty: pos.qty, entryAt: pos.at, entryPrice: pos.price, exitAt: c.time, exitPrice: c.close, charges, slippageCost: charges * 0.3, pnl: (c.close - pos.price) * pos.qty - charges, exitReason: "End of backtest" });
+  }
+  curve[curve.length - 1] = { t: curve.at(-1)!.t, equity: cash };
+
+  const final = cash;
+  const rets = curve.slice(1).map((p, i) => p.equity / curve[i].equity - 1);
+  const rf = 1.065 ** (1 / 252) - 1;
+  const excess = rets.map((r) => r - rf);
+  const downside = Math.sqrt(mean(excess.map((r) => Math.min(0, r) ** 2)));
   let peak = capital;
   let maxDd = 0;
   for (const p of curve) {
     peak = Math.max(peak, p.equity);
     maxDd = Math.max(maxDd, (peak - p.equity) / peak);
   }
+  const years = curve.length / 252;
+  const cagr = (final / capital) ** (1 / years) - 1;
+  const sorted = [...rets].sort((a, b) => a - b);
+  const var95 = -sorted[Math.floor(sorted.length * 0.05)];
+  const tail = sorted.filter((r) => r <= -var95);
+  const wins = trades.filter((t) => t.pnl > 0).map((t) => t.pnl);
+  const losses = trades.filter((t) => t.pnl < 0).map((t) => t.pnl);
+  const grossLoss = -losses.reduce((a, b) => a + b, 0);
+  // The sample market has no index candles; an equal-weight basket of the same stocks stands in for Nifty 50.
+  const basket = series[0].candles.slice(1, n).map((c, j) => ({
+    t: c.time,
+    equity: capital * mean(series.map((x) => x.candles[j + 1].close / x.candles[1].close)),
+  }));
+
   return {
     id: SAMPLE_ID,
     status: "done",
     strategy: "ema-crossover",
-    params: STRATEGIES[0].defaults,
-    symbols: ["RELIANCE"],
+    params: { fast, slow, sizePct: 15, stopPct: 2, targetPct: 4 },
+    symbols: SYMBOLS,
     interval: "1d",
-    from: new Date((candles[0]?.time ?? 0) * 1000).toISOString(),
-    to: new Date((candles.at(-1)?.time ?? 0) * 1000).toISOString(),
+    from: new Date(series[0].candles[0].time * 1000).toISOString(),
+    to: new Date(series[0].candles[n - 1].time * 1000).toISOString(),
     initialCapital: capital,
-    createdAt: new Date((candles.at(-1)?.time ?? 0) * 1000).toISOString(),
-    durationMs: 42,
+    createdAt: new Date(series[0].candles[n - 1].time * 1000).toISOString(),
+    durationMs: 38,
     error: null,
     summary: {
-      description: "Sample data: EMA 20/50 crossover on RELIANCE daily bars.",
+      description: `Sample data: EMA ${fast}/${slow} crossover on six large caps, 15% of capital per position.`,
       totalReturnPct: (final / capital - 1) * 100,
-      cagrPct: null,
-      volatilityPct: 0,
-      sharpe: null,
-      sortino: null,
-      calmar: null,
-      var95Pct: null,
-      cvar95Pct: null,
+      cagrPct: cagr * 100,
+      volatilityPct: sd(rets) * Math.sqrt(252) * 100,
+      sharpe: (mean(excess) / sd(rets)) * Math.sqrt(252),
+      sortino: downside > 0 ? (mean(excess) / downside) * Math.sqrt(252) : null,
+      calmar: maxDd > 0 ? cagr / maxDd : null,
+      var95Pct: var95 * 100,
+      cvar95Pct: -mean(tail) * 100,
       beta: null,
       alphaPct: null,
       informationRatio: null,
@@ -81,21 +119,21 @@ export function sampleRun(): BacktestRun {
       longestDrawdownDays: 0,
       trades: trades.length,
       winRate: trades.length ? (wins.length / trades.length) * 100 : 0,
-      profitFactor: null,
-      expectancy: trades.length ? trades.reduce((a, t) => a + t.pnl, 0) / trades.length : 0,
-      avgWin: 0,
-      avgLoss: 0,
-      payoffRatio: null,
-      avgHoldingHours: null,
+      profitFactor: grossLoss > 0 ? wins.reduce((a, b) => a + b, 0) / grossLoss : null,
+      expectancy: mean(trades.map((t) => t.pnl)),
+      avgWin: mean(wins),
+      avgLoss: mean(losses),
+      payoffRatio: losses.length ? mean(wins) / -mean(losses) : null,
+      avgHoldingHours: mean(trades.map((t) => (t.exitAt - t.entryAt) / 3600)),
       finalEquity: final,
       totalCharges: trades.reduce((a, t) => a + t.charges, 0),
-      totalSlippage: 0,
+      totalSlippage: trades.reduce((a, t) => a + t.slippageCost, 0),
       signals: trades.length * 2,
-      bars: candles.length,
-      rejections: {},
+      bars: n,
+      rejections: { "position-size": 2, "max-open-positions": 1 },
     },
     equityCurve: curve,
-    benchmarkCurve: candles.slice(1).map((c) => ({ t: c.time, equity: (capital * c.close) / base })),
+    benchmarkCurve: basket,
     trades,
   };
 }

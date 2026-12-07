@@ -23,7 +23,9 @@ interface Outcome {
   tookMs: number;
 }
 
-const fmt = (v: number | null | undefined) => (v == null ? "–" : Math.abs(v) >= 1e5 ? Math.round(v).toLocaleString("en-IN") : v.toFixed(2));
+const fmt = (v: number | null | undefined) =>
+  v == null ? "–" : v.toLocaleString("en-IN", { minimumFractionDigits: Math.abs(v) >= 1e5 ? 0 : 2, maximumFractionDigits: Math.abs(v) >= 1e5 ? 0 : 2 });
+const took = (ms: number) => (ms < 1 ? "under 1 ms" : `${ms} ms`);
 
 /** Run against the API when connected; otherwise in the browser on the sample universe. */
 async function execute(query: string, sample: ScreenerRow[]): Promise<Outcome> {
@@ -149,7 +151,7 @@ export function Screener({ sample }: { sample: ScreenerRow[] }) {
       {outcome && (
         <Panel
           title={`${outcome.matched} of ${outcome.scanned} instruments match`}
-          action={<span className="num text-xs text-slate">evaluated in {outcome.tookMs} ms{LIVE_BACKEND ? "" : " (sample data, in the browser)"}</span>}
+          action={<span className="num text-xs text-slate">evaluated in {took(outcome.tookMs)}{LIVE_BACKEND ? "" : " (sample data, in the browser)"}</span>}
           bodyClassName="overflow-x-auto"
         >
           {outcome.results.length === 0 ? (
